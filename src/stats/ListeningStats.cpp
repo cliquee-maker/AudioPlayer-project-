@@ -208,7 +208,8 @@ QList<ListeningStats::TrackStat> ListeningStats::topTracks(Period period, int n)
     QSqlQuery query(impl_->database.db());
     QString sql = QStringLiteral(
         "SELECT track_path, SUM(listened_ms) AS total_ms, COUNT(*) AS play_count, "
-        "       MAX(started_at_ms) AS last_played_ms "
+        "       MAX(started_at_ms) AS last_played_ms, "
+        "       COALESCE(SUM(completed), 0) AS completed_count "
         "FROM plays "
         "WHERE started_at_ms >= :start "
         "GROUP BY track_path "
@@ -231,6 +232,7 @@ QList<ListeningStats::TrackStat> ListeningStats::topTracks(Period period, int n)
         stat.totalMs = query.value(1).toLongLong();
         stat.playCount = query.value(2).toInt();
         stat.lastPlayedMs = query.value(3).toLongLong();
+        stat.completedCount = query.value(4).toInt();
         out.append(stat);
     }
     return out;
@@ -243,7 +245,8 @@ QList<ListeningStats::TrackStat> ListeningStats::recentlyPlayed(Period period, i
     QSqlQuery query(impl_->database.db());
     QString sql = QStringLiteral(
         "SELECT track_path, SUM(listened_ms) AS total_ms, COUNT(*) AS play_count, "
-        "       MAX(started_at_ms) AS last_played_ms "
+        "       MAX(started_at_ms) AS last_played_ms, "
+        "       COALESCE(SUM(completed), 0) AS completed_count "
         "FROM plays "
         "WHERE started_at_ms >= :start "
         "GROUP BY track_path "
@@ -266,6 +269,7 @@ QList<ListeningStats::TrackStat> ListeningStats::recentlyPlayed(Period period, i
         stat.totalMs = query.value(1).toLongLong();
         stat.playCount = query.value(2).toInt();
         stat.lastPlayedMs = query.value(3).toLongLong();
+        stat.completedCount = query.value(4).toInt();
         out.append(stat);
     }
     return out;

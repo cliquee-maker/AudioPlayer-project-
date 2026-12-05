@@ -122,10 +122,15 @@ add_library(persistence STATIC
     src/stats/StatsDatabase.cpp
     src/stats/ListeningStats.cpp
     src/stats/PlaybackTracker.cpp
+    src/recommend/RecommendationEngine.cpp
+    src/recommend/RecommendationService.cpp
     include/db/Database.hpp
     include/stats/StatsDatabase.hpp
     include/stats/ListeningStats.hpp
     include/stats/PlaybackTracker.hpp
+    include/recommend/RecommendationTypes.hpp
+    include/recommend/RecommendationEngine.hpp
+    include/recommend/RecommendationService.hpp
     src/library/MusicLibrary.cpp
     src/stubs/PlaylistStub.cpp
     include/library/Track.hpp

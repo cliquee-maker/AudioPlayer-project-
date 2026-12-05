@@ -44,6 +44,9 @@ public:
         qint64 totalMs = 0;
         int playCount = 0;
         qint64 lastPlayedMs = 0;
+        // Сколько из этих прослушиваний доведено до конца (completed = 1).
+        // Нужно движку рекомендаций, чтобы не делать отдельный запрос на трек.
+        int completedCount = 0;
     };
 
     // По умолчанию — AppDataLocation/stats.db.
