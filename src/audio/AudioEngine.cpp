@@ -42,11 +42,20 @@ bool AudioEngine::open(const std::filesystem::path& file) {
     // Проверяем файл сразу: QMediaPlayer грузит асинхронно и про
     // несуществующий путь сообщил бы только сигналом ошибки
     const QFileInfo info(file);
-    if (!info.isFile() || !info.isReadable()) return false;
+    if (!info.isFile() || !info.isReadable()) {
+        // Иначе следующий безусловный play() запустил бы прежний трек.
+        player_->setSource(QUrl());
+        return false;
+    }
+
+    const QUrl source = QUrl::fromLocalFile(info.absoluteFilePath());
+    // Сдвиг текущего индекса при move()/removeAt() не должен перематывать
+    // тот же самый файл.
+    if (player_->source() == source) return true;
 
     // setSource останавливает плеер — если играли, продолжаем уже новый трек
     const bool resume = isPlaying();
-    player_->setSource(QUrl::fromLocalFile(info.absoluteFilePath()));
+    player_->setSource(source);
     if (resume) player_->play();
     return true;
 }
