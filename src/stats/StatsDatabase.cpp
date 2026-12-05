@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QDebug>
 
@@ -285,6 +286,11 @@ int StatsDatabase::schemaVersion() const {
 
 const std::filesystem::path& StatsDatabase::file() const {
     return file_;
+}
+
+QString StatsDatabase::defaultPath() {
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return QDir(dir).filePath(QStringLiteral("stats.db"));
 }
 
 bool StatsDatabase::openConnection(QString* error) {

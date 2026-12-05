@@ -120,15 +120,17 @@ target_link_libraries(audio PUBLIC Qt6::Core Qt6::Multimedia)
 add_library(persistence STATIC
     src/db/Database.cpp
     src/stats/StatsDatabase.cpp
+    src/stats/ListeningStats.cpp
+    src/stats/PlaybackTracker.cpp
     include/db/Database.hpp
     include/stats/StatsDatabase.hpp
+    include/stats/ListeningStats.hpp
+    include/stats/PlaybackTracker.hpp
     src/library/MusicLibrary.cpp
     src/stubs/PlaylistStub.cpp
-    src/stubs/ListeningStatsStub.cpp
     include/library/Track.hpp
     include/library/MusicLibrary.hpp
     include/library/Playlist.hpp
-    include/stats/ListeningStats.hpp
 )
 target_include_directories(persistence PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(persistence PUBLIC
@@ -163,10 +165,6 @@ add_library(gui STATIC
     include/gui/Visualizer.hpp
     include/gui/IVisualSource.hpp
     include/gui/SimulatedVisualSource.hpp
-    include/library/Track.hpp
-    include/library/MusicLibrary.hpp
-    include/library/Playlist.hpp
-    include/stats/ListeningStats.hpp
 )
 target_include_directories(gui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(gui PUBLIC

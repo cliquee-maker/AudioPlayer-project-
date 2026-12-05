@@ -47,6 +47,9 @@ public:
 
     const std::filesystem::path& file() const;
 
+    // AppDataLocation/stats.db — общий файл статистики и кэшей.
+    static QString defaultPath();
+
 private:
     bool openConnection(QString* error);
     bool applyPragmas(QString* error);

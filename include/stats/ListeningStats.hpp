@@ -18,10 +18,12 @@
 
 #include <QList>
 #include <QObject>
+#include <QPair>
 #include <QString>
 #include <QtGlobal>
 
 #include <filesystem>
+#include <memory>
 
 struct Track;  // include/library/Track.hpp — полный тип нужен только в .cpp
 
@@ -44,8 +46,18 @@ public:
         qint64 lastPlayedMs = 0;
     };
 
+    // По умолчанию — AppDataLocation/stats.db.
     explicit ListeningStats(QObject* parent = nullptr);
-    ~ListeningStats() override = default;
+
+    // Явный путь к БД: тесты и будущий портативный режим.
+    explicit ListeningStats(const std::filesystem::path& dbFile,
+                            QObject* parent = nullptr);
+    ~ListeningStats() override;
+
+    // true, если БД открыта и схема мигрирована; иначе статистика
+    // работает в режиме «недоступна» (запросы возвращают пустые значения).
+    bool isReady() const;
+    QString lastError() const;
 
     // Запись события (время = текущее); listenedMs — реально прослушано.
     void recordPlay(const Track& track, qint64 listenedMs);
@@ -67,6 +79,24 @@ public:
     qint64 totalListeningMs(Period period) const;
     int totalPlays(Period period) const;
 
+    // Доля прослушиваний, доведённых до конца (completed), от всех событий
+    // этого файла за период. 0.0 — событий нет или ни одно не завершено.
+    double completionRate(const std::filesystem::path& file, Period period) const;
+
+    // Топ тегов/жанров за период: (тег, суммарное прослушанное время).
+    // n < 0 — без ограничения, n == 0 — пустой список.
+    QList<QPair<QString, qint64>> topTags(Period period, int n) const;
+
+    // Удаляет историю прослушиваний (plays). Кэши API/текстов и теги остаются.
+    bool clearHistory();
+
+    // Удаляет события старше days дней. days <= 0 — отказ (используйте
+    // clearHistory() для полной очистки).
+    bool pruneOlderThan(qint64 days);
+
+    // Обслуживание БД после массовых удалений. Не меняет данные.
+    bool vacuum();
+
     bool save(const std::filesystem::path& file) const;  // stats.json
     bool load(const std::filesystem::path& file);
 
@@ -74,12 +104,6 @@ signals:
     void statsChanged();  // после recordPlay()/save()/load()
 
 private:
-    struct Event {
-        qint64 timestampMs = 0;
-        std::filesystem::path path;
-        QString artist;
-        qint64 listenedMs = 0;
-    };
-
-    QList<Event> events_;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
