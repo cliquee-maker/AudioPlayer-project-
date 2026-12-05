@@ -48,9 +48,18 @@ target_link_libraries(test_recommendations PRIVATE
     Qt6::Test
 )
 
+add_executable(test_lyrics
+    test_lyrics.cpp
+)
+target_link_libraries(test_lyrics PRIVATE
+    services
+    Qt6::Test
+)
+
 add_test(NAME test_database COMMAND test_database)
 add_test(NAME test_music_library COMMAND test_music_library)
 add_test(NAME test_stats_database COMMAND test_stats_database)
 add_test(NAME test_stats COMMAND test_stats)
 add_test(NAME test_playback_tracker COMMAND test_playback_tracker)
 add_test(NAME test_recommendations COMMAND test_recommendations)
+add_test(NAME test_lyrics COMMAND test_lyrics)
