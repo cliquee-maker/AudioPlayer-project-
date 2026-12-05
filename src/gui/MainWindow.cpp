@@ -4,12 +4,14 @@
 #include "gui/ControlPanel.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
+#include "gui/PlaylistsPanel.hpp"
 #include "gui/QueuePanel.hpp"
 #include "gui/RecommendationsPanel.hpp"
 #include "gui/TrackInfoPanel.hpp"
 #include "gui/Visualizer.hpp"
 #include "library/MusicLibrary.hpp"
 #include "library/Playlist.hpp"
+#include "library/PlaylistStore.hpp"
 #include "library/Track.hpp"
 #include "stats/ListeningStats.hpp"
 
@@ -18,6 +20,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMenu>
@@ -31,12 +34,15 @@
 #include <QTabWidget>
 #include <QVBoxLayout>
 
+#include <vector>
+
 MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& playlist,
-                       ListeningStats& stats, QWidget* parent)
+                       PlaylistStore& store, ListeningStats& stats, QWidget* parent)
     : QMainWindow(parent),
       engine_(engine),
       library_(library),
       playlist_(playlist),
+      store_(store),
       stats_(stats),
       visualSource_(engine) {
     auto* central = new QWidget(this);
@@ -47,24 +53,17 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
     visualizer_ = new Visualizer(&visualSource_, central);
     control_ = new ControlPanel(engine_, playlist_, central, visualizer_);
 
-    // Плейлист подхватывает содержимое библиотеки, пока пуст.
-    // Connect должен быть ДО создания LibraryPanel: его конструктор
-    // сканирует последнюю папку и сразу эмитит libraryChanged.
-    connect(&library_, &MusicLibrary::libraryChanged, this, [this] {
-        if (playlist_.size() > 0) return;
-        for (const Track& track : library_.tracks()) playlist_.add(track);
-        if (playlist_.size() > 0) playlist_.setCurrentIndex(0);
-    });
-
     // Библиотека занимает пустой участок верхнего ряда (слева),
     // справа — колонка «обложка + инфо» и под ней текст песни.
     // «Рекомендации» — вторая страница того же участка: каталог песен
     // скрывается, вместо него показываются папки и текст из API.
     auto* libraryPanel = new LibraryPanel(library_, central);
-    auto* recommendationsPanel = new RecommendationsPanel(central);
+    auto* recommendationsPanel = new RecommendationsPanel(store_, central);
+    auto* playlistsPanel = new PlaylistsPanel(store_, central);
     auto* contentStack = new QStackedWidget(central);
     contentStack->addWidget(libraryPanel);
     contentStack->addWidget(recommendationsPanel);
+    contentStack->addWidget(playlistsPanel);
 
     // --- Меню в левом верхнем углу окна ---
     auto* musicMenu = menuBar()->addMenu(tr("Музыка"));
@@ -168,7 +167,7 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
     openFolderAction->setIcon(style()->standardIcon(QStyle::SP_DirOpenIcon));
     connect(openFolderAction, &QAction::triggered, libraryPanel, &LibraryPanel::chooseFolder);
     playlistMenu->addSeparator();
-    auto* clearPlaylistAction = playlistMenu->addAction(tr("Очистить плейлист"));
+    auto* clearPlaylistAction = playlistMenu->addAction(tr("Очистить очередь"));
     connect(clearPlaylistAction, &QAction::triggered, &playlist_, &Playlist::clear);
 
     auto* serviceMenu = menuBar()->addMenu(tr("Сервис"));
@@ -176,11 +175,33 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
     recommendationsAction->setIcon(style()->standardIcon(QStyle::SP_DirIcon));
     recommendationsAction->setCheckable(true);
     recommendationsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+R")));
-    connect(recommendationsAction, &QAction::toggled, this, [contentStack](bool show) {
-        contentStack->setCurrentIndex(show ? 1 : 0);
-    });
+    connect(recommendationsAction, &QAction::toggled, this,
+            [contentStack, libraryPanel, recommendationsPanel](bool show) {
+                contentStack->setCurrentWidget(show ? static_cast<QWidget*>(recommendationsPanel)
+                                                    : static_cast<QWidget*>(libraryPanel));
+            });
+    const auto showLibrary = [contentStack, libraryPanel, recommendationsAction] {
+        recommendationsAction->setChecked(false);  // toggled() тоже возвращает каталог
+        contentStack->setCurrentWidget(libraryPanel);
+    };
     connect(recommendationsPanel, &RecommendationsPanel::backRequested, recommendationsAction,
-            [recommendationsAction] { recommendationsAction->setChecked(false); });
+            showLibrary);
+    connect(playlistsPanel, &PlaylistsPanel::backRequested, recommendationsAction, showLibrary);
+
+    // Действия добавляем в уже созданное меню «Плейлист»: лямбды захватывают
+    // recommendationsAction, поэтому раньше него их создать нельзя.
+    const auto showPlaylists = [contentStack, playlistsPanel, recommendationsAction] {
+        recommendationsAction->setChecked(false);
+        contentStack->setCurrentWidget(playlistsPanel);
+    };
+    playlistMenu->addSeparator();
+    auto* myPlaylistsAction = playlistMenu->addAction(tr("Мои плейлисты"));
+    connect(myPlaylistsAction, &QAction::triggered, this, showPlaylists);
+    auto* newPlaylistAction = playlistMenu->addAction(tr("Создать плейлист…"));
+    connect(newPlaylistAction, &QAction::triggered, this, [showPlaylists, playlistsPanel] {
+        showPlaylists();
+        playlistsPanel->createPlaylist();
+    });
 
     serviceMenu->addSeparator();
     auto* nextEffectAction = serviceMenu->addAction(tr("Следующий эффект визуализации"));
@@ -268,7 +289,7 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
     auto* detailTabs = new QTabWidget(infoBox);
     detailTabs->setDocumentMode(true);
     auto* lyricsPanel = new LyricsPanel(detailTabs);
-    auto* queuePanel = new QueuePanel(detailTabs);
+    auto* queuePanel = new QueuePanel(playlist_, detailTabs);
     detailTabs->addTab(lyricsPanel, tr("Текст песни"));
     detailTabs->addTab(queuePanel, tr("Очередь"));
 
@@ -338,11 +359,91 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
     layout->addWidget(control_);
     setCentralWidget(central);
 
-    connect(&playlist_, &Playlist::currentChanged, this, [this](int index) {
+    // Единая точка открытия трека: смена текущего индекса и ручной выбор
+    // из очереди. visualSource_ меняется только после успешного open().
+    const auto openTrack = [this](int index) {
+        if (index < 0 || index >= playlist_.size()) {
+            engine_.stop();
+            return;
+        }
+        const Track& track = playlist_.at(index);
+        if (engine_.open(track.path)) {
+            visualSource_.setTrack(track.path);
+            return;
+        }
+        QMessageBox::warning(
+            this, tr("Воспроизведение"),
+            tr("Не удалось открыть файл:\n%1")
+                .arg(QString::fromStdString(track.path.string())));
+        // Источник уже очищен в AudioEngine::open — гасим и текущий индекс.
+        playlist_.setCurrentIndex(-1);
+    };
+    connect(&playlist_, &Playlist::currentChanged, this, openTrack);
+
+    connect(queuePanel, &QueuePanel::playRequested, this, [this](int index) {
         if (index < 0 || index >= playlist_.size()) return;
-        visualSource_.setTrack(playlist_.at(index).path);
-        engine_.open(playlist_.at(index).path);
+        playlist_.setCurrentIndex(index);
+        engine_.play();
     });
+
+    connect(playlistsPanel, &PlaylistsPanel::playRequested, this, [this](const QString& name) {
+        const PlaylistStore::Entry* entry = store_.find(name);
+        if (entry == nullptr) return;
+        // Очередь — тот же Playlist, что видят ControlPanel и TrackInfoPanel,
+        // поэтому ссылку не подменяем, а заменяем её содержимое целиком.
+        std::vector<Track> tracks;
+        tracks.reserve(static_cast<std::size_t>(entry->playlist->size()));
+        for (int i = 0; i < entry->playlist->size(); ++i) {
+            tracks.push_back(entry->playlist->at(i));
+        }
+        engine_.stop();
+        playlist_.replaceTracks(tracks);
+        if (playlist_.size() > 0) engine_.play();
+    });
+
+    connect(libraryPanel, &LibraryPanel::trackPlaylistRequested, this, [this](int sourceRow) {
+        const auto& tracks = library_.tracks();
+        if (sourceRow < 0 || sourceRow >= static_cast<int>(tracks.size())) return;
+
+        QStringList names;
+        for (const PlaylistStore::Entry& entry : store_.playlists()) {
+            if (entry.kind == PlaylistStore::Kind::User) names << entry.name;
+        }
+        if (names.isEmpty()) {
+            QMessageBox::information(this, tr("Добавить в плейлист"),
+                                     tr("Сначала создайте плейлист."));
+            return;
+        }
+        bool ok = false;
+        const QString name = QInputDialog::getItem(this, tr("Добавить в плейлист"),
+                                                   tr("Плейлист:"), names, 0, false, &ok);
+        if (!ok) return;
+        store_.addTrack(name, tracks[static_cast<std::size_t>(sourceRow)]);
+    });
+
+    // Общее добавление без автозапуска: каталог и треки выбранного плейлиста.
+    const auto appendToQueue = [this](const Track& track) {
+        playlist_.add(track);
+        // Индекс нужен, чтобы очередь показывала текущий трек; играть не начинаем.
+        if (playlist_.currentIndex() < 0) playlist_.setCurrentIndex(0);
+    };
+
+    connect(libraryPanel, &LibraryPanel::trackQueued, this,
+            [this, appendToQueue](int sourceRow) {
+                const auto& tracks = library_.tracks();
+                if (sourceRow < 0 || sourceRow >= static_cast<int>(tracks.size())) return;
+                appendToQueue(tracks[static_cast<std::size_t>(sourceRow)]);
+            });
+
+    connect(playlistsPanel, &PlaylistsPanel::trackQueueRequested, this,
+            [this, appendToQueue](const QString& name, int trackIndex) {
+                const PlaylistStore::Entry* entry = store_.find(name);
+                if (entry == nullptr || trackIndex < 0 ||
+                    trackIndex >= entry->playlist->size()) {
+                    return;
+                }
+                appendToQueue(entry->playlist->at(trackIndex));
+            });
 
     connect(control_, &ControlPanel::nextEffectRequested, visualizer_,
             &Visualizer::cycleMode);
@@ -351,30 +452,18 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
     });
     control_->setEffectName(visualizer_->modeName());
 
-    connect(libraryPanel, &LibraryPanel::trackActivated, this, [this](int index) {
-        const auto& tracks = library_.tracks();
-        if (index < 0 || index >= static_cast<int>(tracks.size())) return;
-        const Track& track = tracks[static_cast<std::size_t>(index)];
+    connect(libraryPanel, &LibraryPanel::trackActivated, this,
+            [this, libraryPanel](int index) {
+                const std::vector<Track> tracks = libraryPanel->tracksFrom(index);
+                if (tracks.empty()) return;
+                engine_.stop();
+                // replaceTracks ставит индекс 0 и при shuffle перемешивает
+                // только треки после выбранного.
+                playlist_.replaceTracks(tracks);
+                engine_.play();
+            });
 
-        int playlistIndex = -1;
-        for (int i = 0; i < playlist_.size(); ++i) {
-            if (playlist_.at(i).path == track.path) {
-                playlistIndex = i;
-                break;
-            }
-        }
-        if (playlistIndex == -1) {
-            playlist_.add(track);
-            playlistIndex = playlist_.size() - 1;
-        }
-        playlist_.setCurrentIndex(playlistIndex);
-        engine_.play();
-    });
-
-    if (const Track* track = playlist_.current()) {
-        visualSource_.setTrack(track->path);
-        engine_.open(track->path);
-    }
+    openTrack(playlist_.currentIndex());
 
     setWindowTitle(QStringLiteral("LOCAL AUDIO PLAYER"));
     resize(760, 560);

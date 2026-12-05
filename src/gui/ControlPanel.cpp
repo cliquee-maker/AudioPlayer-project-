@@ -7,7 +7,6 @@
 
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QRandomGenerator>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QToolButton>
@@ -168,6 +167,21 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     connect(shuffleBtn_, &QToolButton::toggled, this,
             [this](bool on) { playlist_.setShuffle(on); });
 
+    // История prev() в shuffle: после любой перестройки порядка прежние
+    // индексы неприменимы, поэтому changed её очищает.
+    connect(&playlist_, &Playlist::changed, this, [this] {
+        history_.clear();
+        lastIndex_ = playlist_.currentIndex();
+    });
+    connect(&playlist_, &Playlist::currentChanged, this, [this](int index) {
+        if (navigatingHistory_) return;
+        if (playlist_.shuffle() && lastIndex_ >= 0 && index != lastIndex_) {
+            history_.append(lastIndex_);
+        }
+        lastIndex_ = index;
+    });
+    lastIndex_ = playlist_.currentIndex();
+
     connect(&engine_, &AudioEngine::positionChanged, this, &ControlPanel::onPositionChanged);
     connect(&engine_, &AudioEngine::durationChanged, this, &ControlPanel::onDurationChanged);
     connect(&engine_, &AudioEngine::stateChanged, this, &ControlPanel::onStateChanged);
@@ -190,30 +204,43 @@ void ControlPanel::setVolumeControlStyle(bool useDial) {
 void ControlPanel::next() {
     const int size = playlist_.size();
     if (size == 0) return;
-    int index = playlist_.currentIndex();
-    if (playlist_.shuffle() && size > 1) {
-        do {
-            index = QRandomGenerator::global()->bounded(size);
-        } while (index == playlist_.currentIndex());
-    } else {
-        index = (index + 1) % size;
-    }
-    playlist_.setCurrentIndex(index);
+    // Порядок shuffle уже хранится в Playlist: случайно выбирать индекс повторно
+    // нельзя, иначе воспроизведение расходится с отображаемой очередью.
+    playlist_.setCurrentIndex((playlist_.currentIndex() + 1) % size);
 }
 
 void ControlPanel::prev() {
     const int size = playlist_.size();
     if (size == 0) return;
-    int index = playlist_.currentIndex();
-    if (index < 0) index = size - 1;
-    playlist_.setCurrentIndex((index - 1 + size) % size);
+
+    int target = -1;
+    navigatingHistory_ = true;
+    if (playlist_.shuffle() && !history_.isEmpty()) {
+        target = history_.takeLast();
+    } else {
+        int index = playlist_.currentIndex();
+        if (index < 0) index = size - 1;
+        target = (index - 1 + size) % size;
+    }
+    playlist_.setCurrentIndex(target);
+    navigatingHistory_ = false;
+    // prev() историю не пополняет — иначе кнопка ходила бы по кругу.
+    lastIndex_ = target;
 }
 
 void ControlPanel::handleMediaFinished() {
-    if (playlist_.size() == 0) return;
+    const int size = playlist_.size();
+    if (size == 0) return;
     if (playlist_.repeat() == Playlist::Repeat::Track) {
         engine_.seek(0);
         engine_.play();
+        return;
+    }
+    // Ручной next() по-прежнему заворачивает список; автопереход — нет.
+    const bool stopAtEnd = playlist_.repeat() != Playlist::Repeat::Playlist &&
+                           (size == 1 || playlist_.currentIndex() == size - 1);
+    if (stopAtEnd) {
+        engine_.stop();
         return;
     }
     const int before = playlist_.currentIndex();

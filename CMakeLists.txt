@@ -129,12 +129,14 @@ target_link_libraries(audio PUBLIC Qt6::Core Qt6::Multimedia)
 # реализацией, что и приложение. Заголовки с Q_OBJECT перечислены здесь,
 # чтобы AUTOMOC генерировал метаобъекты ровно один раз.
 add_library(library STATIC
+    src/library/PlaylistStore.cpp
     src/stubs/MusicLibraryStub.cpp
     src/stubs/PlaylistStub.cpp
     src/stubs/ListeningStatsStub.cpp
     include/library/Track.hpp
     include/library/MusicLibrary.hpp
     include/library/Playlist.hpp
+    include/library/PlaylistStore.hpp
     include/stats/ListeningStats.hpp
 )
 target_include_directories(library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -156,6 +158,7 @@ add_library(gui STATIC
     src/gui/LibraryPanel.cpp
     src/gui/MainWindow.cpp
     src/gui/LyricsPanel.cpp
+    src/gui/PlaylistsPanel.cpp
     src/gui/QueuePanel.cpp
     src/gui/RecommendationsPanel.cpp
     src/gui/SimulatedVisualSource.cpp
@@ -170,6 +173,7 @@ add_library(gui STATIC
     include/gui/LibraryPanel.hpp
     include/gui/MainWindow.hpp
     include/gui/LyricsPanel.hpp
+    include/gui/PlaylistsPanel.hpp
     include/gui/QueuePanel.hpp
     include/gui/RecommendationsPanel.hpp
     include/gui/SimulatedVisualSource.hpp

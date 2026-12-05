@@ -4,12 +4,14 @@
 #include "library/MusicLibrary.hpp"
 
 #include <QAbstractItemView>
+#include <QAction>
 #include <QDir>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QSettings>
 #include <QSortFilterProxyModel>
 #include <QTableView>
@@ -121,6 +123,28 @@ LibraryPanel::LibraryPanel(MusicLibrary& library, QWidget* parent)
         emit trackActivated(proxy_->mapToSource(index).row());
     });
 
+    // Пункты контекстного меню работают с той же строкой источника, что и
+    // активация: фильтр поиска уже применён прокси-моделью.
+    // QAbstractItemView пересылает QContextMenuEvent самому view, поэтому
+    // политика и сигнал ставятся на него, а pos остаётся в координатах viewport.
+    view_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(view_, &QWidget::customContextMenuRequested, this,
+            [this](const QPoint& pos) {
+                const QModelIndex index = view_->indexAt(pos);
+                if (!index.isValid()) return;
+                const int sourceRow = proxy_->mapToSource(index).row();
+
+                QMenu menu(this);
+                QAction* queue = menu.addAction(tr("Добавить в очередь"));
+                QAction* toPlaylist = menu.addAction(tr("Добавить в плейлист…"));
+                const QAction* chosen = menu.exec(view_->viewport()->mapToGlobal(pos));
+                if (chosen == queue) {
+                    emit trackQueued(sourceRow);
+                } else if (chosen == toPlaylist) {
+                    emit trackPlaylistRequested(sourceRow);
+                }
+            });
+
     // Восстановление последней папки библиотеки
     QSettings settings;
     const QString saved = settings.value(kFolderKey).toString();
@@ -132,6 +156,25 @@ LibraryPanel::LibraryPanel(MusicLibrary& library, QWidget* parent)
         folderLabel_->setText(tr("Треков в библиотеке: %1")
                                   .arg(static_cast<qint64>(library_.tracks().size())));
     }
+}
+
+std::vector<Track> LibraryPanel::tracksFrom(int sourceRow) const {
+    const auto& tracks = library_.tracks();
+    if (sourceRow < 0 || sourceRow >= static_cast<int>(tracks.size())) return {};
+
+    std::vector<Track> result;
+    bool started = false;
+    for (int row = 0; row < proxy_->rowCount(); ++row) {
+        const int source = proxy_->mapToSource(proxy_->index(row, 0)).row();
+        if (source < 0 || source >= static_cast<int>(tracks.size())) continue;
+        if (!started) {
+            if (source != sourceRow) continue;
+            started = true;
+        }
+        result.push_back(tracks[static_cast<std::size_t>(source)]);
+    }
+    // Строка скрыта фильтром поиска — очередь не строим.
+    return result;
 }
 
 void LibraryPanel::chooseFolder() {

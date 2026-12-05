@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QWidget>
 
 class AudioEngine;
@@ -56,4 +57,9 @@ private:
     QLabel* timeLabel_;
     bool muted_ = false;
     int volumeBeforeMute_ = 100;
+
+    // История предыдущих треков в shuffle: индексы до текущего нажатия prev().
+    QList<int> history_;
+    int lastIndex_ = -1;
+    bool navigatingHistory_ = false;
 };

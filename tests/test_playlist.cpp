@@ -14,6 +14,13 @@ Track makeTrack(const QString& title) {
     return track;
 }
 
+QStringList sortedTitles(const Playlist& playlist, int from) {
+    QStringList titles;
+    for (int i = from; i < playlist.size(); ++i) titles << playlist.at(i).title;
+    titles.sort();
+    return titles;
+}
+
 }  // namespace
 
 class PlaylistTest : public QObject {
@@ -30,6 +37,9 @@ private slots:
     void clearResetsCurrent();
     void setCurrentIndexValidates();
     void repeatAndShuffleRoundTrip();
+    void shuffleRestoresOriginalOrderAndCurrentTrack();
+    void replaceTracksShufflesFollowingAndSupportsRestore();
+    void editsWhileShuffledAreReflectedOnRestore();
 };
 
 void PlaylistTest::addAppendsAndEmits() {
@@ -103,8 +113,9 @@ void PlaylistTest::removeCurrentPicksNext() {
     QCOMPARE(playlist.currentIndex(), 1);
     QVERIFY(playlist.current() != nullptr);
     QCOMPARE(playlist.current()->title, QStringLiteral("c"));
-    // Индекс не изменился, поэтому currentChanged не должен эмититься.
-    QCOMPARE(currentChanged.count(), 0);
+    // Индекс тот же, но воспроизводимый объект сменился — сигнал обязателен.
+    QCOMPARE(currentChanged.count(), 1);
+    QCOMPARE(currentChanged.at(0).at(0).toInt(), 1);
 }
 
 void PlaylistTest::removeLastCurrentFallsBack() {
@@ -214,6 +225,87 @@ void PlaylistTest::repeatAndShuffleRoundTrip() {
     playlist.setRepeat(Playlist::Repeat::Playlist);
     QCOMPARE(static_cast<int>(playlist.repeat()),
              static_cast<int>(Playlist::Repeat::Playlist));
+}
+
+void PlaylistTest::shuffleRestoresOriginalOrderAndCurrentTrack() {
+    Playlist playlist;
+    for (const char* title : {"a", "b", "c", "d", "e"}) {
+        playlist.add(makeTrack(QString::fromLatin1(title)));
+    }
+    playlist.setCurrentIndex(1);
+
+    playlist.setShuffle(true);
+
+    QCOMPARE(playlist.size(), 5);
+    QCOMPARE(playlist.currentIndex(), 1);
+    QCOMPARE(playlist.at(0).title, QStringLiteral("a"));
+    QCOMPARE(playlist.at(1).title, QStringLiteral("b"));
+    QCOMPARE(sortedTitles(playlist, 2),
+             QStringList({QStringLiteral("c"), QStringLiteral("d"), QStringLiteral("e")}));
+
+    playlist.setShuffle(false);
+
+    QCOMPARE(playlist.currentIndex(), 1);
+    QCOMPARE(sortedTitles(playlist, 0),
+             QStringList({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"),
+                          QStringLiteral("d"), QStringLiteral("e")}));
+    QCOMPARE(playlist.at(0).title, QStringLiteral("a"));
+    QCOMPARE(playlist.at(1).title, QStringLiteral("b"));
+    QCOMPARE(playlist.at(2).title, QStringLiteral("c"));
+    QCOMPARE(playlist.at(3).title, QStringLiteral("d"));
+    QCOMPARE(playlist.at(4).title, QStringLiteral("e"));
+}
+
+void PlaylistTest::replaceTracksShufflesFollowingAndSupportsRestore() {
+    Playlist playlist;
+    playlist.setShuffle(true);
+    QSignalSpy currentChanged(&playlist, &Playlist::currentChanged);
+
+    playlist.replaceTracks({makeTrack(QStringLiteral("a")), makeTrack(QStringLiteral("b")),
+                            makeTrack(QStringLiteral("c")), makeTrack(QStringLiteral("d"))});
+
+    QCOMPARE(playlist.size(), 4);
+    QCOMPARE(playlist.currentIndex(), 0);
+    QCOMPARE(playlist.at(0).title, QStringLiteral("a"));
+    QCOMPARE(sortedTitles(playlist, 1),
+             QStringList({QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}));
+    QCOMPARE(currentChanged.count(), 1);
+    QCOMPARE(currentChanged.at(0).at(0).toInt(), 0);
+
+    playlist.setShuffle(false);
+
+    QCOMPARE(playlist.currentIndex(), 0);
+    QCOMPARE(playlist.at(0).title, QStringLiteral("a"));
+    QCOMPARE(playlist.at(1).title, QStringLiteral("b"));
+    QCOMPARE(playlist.at(2).title, QStringLiteral("c"));
+    QCOMPARE(playlist.at(3).title, QStringLiteral("d"));
+}
+
+void PlaylistTest::editsWhileShuffledAreReflectedOnRestore() {
+    Playlist playlist;
+    for (const char* title : {"a", "b", "c", "d"}) {
+        playlist.add(makeTrack(QString::fromLatin1(title)));
+    }
+    playlist.setCurrentIndex(0);
+    playlist.setShuffle(true);
+
+    playlist.add(makeTrack(QStringLiteral("e")));
+    int removed = -1;
+    for (int i = 0; i < playlist.size(); ++i) {
+        if (playlist.at(i).title == QStringLiteral("c")) removed = i;
+    }
+    QVERIFY(removed >= 0);
+    playlist.removeAt(removed);
+    playlist.move(0, playlist.size() - 1);
+
+    playlist.setShuffle(false);
+
+    QCOMPARE(playlist.size(), 4);
+    QCOMPARE(playlist.currentIndex(), 0);
+    QCOMPARE(playlist.at(0).title, QStringLiteral("a"));
+    QCOMPARE(playlist.at(1).title, QStringLiteral("b"));
+    QCOMPARE(playlist.at(2).title, QStringLiteral("d"));
+    QCOMPARE(playlist.at(3).title, QStringLiteral("e"));
 }
 
 QTEST_GUILESS_MAIN(PlaylistTest)
