@@ -149,14 +149,22 @@ target_link_libraries(persistence PUBLIC
 # Отдельный таргет: сеть не тянется в data/persistence и тестируется через
 # подменяемый HttpHandler без реальных запросов.
 add_library(services STATIC
+    src/api/HttpClient.cpp
+    src/api/RateLimiter.cpp
+    src/api/ApiCache.cpp
+    src/api/MusicBrainzClient.cpp
     src/lyrics/LrclibClient.cpp
     src/lyrics/LyricsCache.cpp
     src/lyrics/LyricsService.cpp
+    include/api/ApiConfig.hpp
+    include/api/HttpClient.hpp
+    include/api/RateLimiter.hpp
+    include/api/ApiCache.hpp
+    include/api/MusicBrainzClient.hpp
     include/lyrics/LyricsTypes.hpp
     include/lyrics/LrclibClient.hpp
     include/lyrics/LyricsCache.hpp
     include/lyrics/LyricsService.hpp
-    include/api/ApiConfig.hpp
 )
 target_include_directories(services PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(services PUBLIC
