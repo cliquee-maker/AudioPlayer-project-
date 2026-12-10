@@ -1,12 +1,13 @@
 #include "gui/ControlPanel.hpp"
 
 #include "audio/AudioEngine.hpp"
+#include "gui/VolumeDial.hpp"
 #include "library/Playlist.hpp"
 #include "library/Track.hpp"
 
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QRandomGenerator>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -22,7 +23,8 @@ QString formatMs(qint64 ms) {
 
 }  // namespace
 
-ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* parent)
+ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* parent,
+                           QWidget* visualizer)
     : QWidget(parent), engine_(engine), playlist_(playlist) {
     prevBtn_ = new QToolButton(this);
     prevBtn_->setText(QStringLiteral("⏮"));
@@ -48,41 +50,96 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     shuffleBtn_->setCheckable(true);
     shuffleBtn_->setToolTip(tr("Перемешать"));
 
+    // Все кнопки управления одного размера — и транспорт, и режимы.
+    QSize buttonSize(34, 30);
+    for (QToolButton* button : {prevBtn_, playBtn_, stopBtn_, nextBtn_, repeatBtn_,
+                                effectBtn_, shuffleBtn_}) {
+        buttonSize = buttonSize.expandedTo(button->sizeHint());
+    }
+    for (QToolButton* button : {prevBtn_, playBtn_, stopBtn_, nextBtn_, repeatBtn_,
+                                effectBtn_, shuffleBtn_}) {
+        button->setFixedSize(buttonSize);
+    }
+
     seekSlider_ = new QSlider(Qt::Horizontal, this);
     seekSlider_->setRange(0, 0);
 
     timeLabel_ = new QLabel(QStringLiteral("00:00 / 00:00"), this);
     timeLabel_->setMinimumWidth(110);
 
+    volumeDial_ = new VolumeDial(this);
+    volumeDial_->setRange(0, 100);
+    volumeDial_->setValue(static_cast<int>(engine_.volume()));
+    volumeDial_->setFixedSize(volumeDial_->sizeHint());
+
     volumeSlider_ = new QSlider(Qt::Horizontal, this);
     volumeSlider_->setRange(0, 100);
     volumeSlider_->setValue(static_cast<int>(engine_.volume()));
     volumeSlider_->setFixedWidth(140);
 
-    auto* top = new QHBoxLayout;
-    top->setSpacing(6);
-    top->addWidget(prevBtn_);
-    top->addWidget(playBtn_);
-    top->addWidget(stopBtn_);
-    top->addWidget(nextBtn_);
-    top->addSpacing(6);
-    top->addWidget(repeatBtn_);
-    top->addWidget(effectBtn_);
-    top->addWidget(shuffleBtn_);
-    top->addSpacing(6);
-    top->addWidget(seekSlider_, 1);
-    top->addWidget(timeLabel_);
+    auto* playbackButtons = new QVBoxLayout;
+    playbackButtons->setSpacing(6);
 
-    auto* bottom = new QHBoxLayout;
-    bottom->addStretch(1);
-    bottom->addWidget(new QLabel(QStringLiteral("Громкость"), this));
-    bottom->addWidget(volumeSlider_);
+    auto* transportRow = new QHBoxLayout;
+    transportRow->setSpacing(6);
+    transportRow->addWidget(prevBtn_);
+    transportRow->addWidget(playBtn_);
+    transportRow->addWidget(stopBtn_);
+    transportRow->addWidget(nextBtn_);
 
-    auto* layout = new QVBoxLayout(this);
+    // Три кнопки режимов равномерно по центру под транспортом.
+    auto* modeRow = new QHBoxLayout;
+    modeRow->setSpacing(6);
+    modeRow->addStretch(1);
+    modeRow->addWidget(repeatBtn_);
+    modeRow->addWidget(effectBtn_);
+    modeRow->addWidget(shuffleBtn_);
+    modeRow->addStretch(1);
+
+    playbackButtons->addLayout(transportRow);
+    playbackButtons->addLayout(modeRow);
+
+    auto* seekRow = new QHBoxLayout;
+    seekRow->setSpacing(6);
+    seekRow->addWidget(seekSlider_, 1);
+    seekRow->addWidget(timeLabel_);
+
+    auto* center = new QVBoxLayout;
+    center->setSpacing(4);
+    center->addLayout(seekRow);
+    if (visualizer != nullptr) {
+        center->addWidget(visualizer, 1);
+    } else {
+        center->addStretch(1);
+    }
+
+    auto* volumeLabel = new QLabel(QStringLiteral("Громкость"), this);
+    volumeLabel->setAlignment(Qt::AlignCenter);
+
+    // Высота области фиксирована по размеру ручки, чтобы нижняя панель
+    // не «прыгала» при переключении вида регулятора.
+    auto* volumeContent = new QWidget(this);
+    volumeContent->setFixedSize(qMax(volumeDial_->width(), volumeSlider_->width()),
+                                volumeDial_->height());
+    auto* volumeContentLayout = new QVBoxLayout(volumeContent);
+    volumeContentLayout->setContentsMargins(0, 0, 0, 0);
+    volumeContentLayout->setSpacing(0);
+    volumeContentLayout->addStretch(1);
+    volumeContentLayout->addWidget(volumeDial_, 0, Qt::AlignHCenter);
+    volumeContentLayout->addWidget(volumeSlider_, 0, Qt::AlignHCenter);
+    volumeContentLayout->addStretch(1);
+
+    auto* volumeBox = new QVBoxLayout;
+    volumeBox->setSpacing(4);
+    volumeBox->addWidget(volumeLabel);
+    volumeBox->addWidget(volumeContent, 0, Qt::AlignHCenter);
+
+    auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(8, 8, 8, 8);
-    layout->setSpacing(6);
-    layout->addLayout(top);
-    layout->addLayout(bottom);
+    layout->setSpacing(10);
+    layout->addLayout(playbackButtons, 0);
+    layout->addLayout(center, 1);
+    layout->addLayout(volumeBox, 0);
 
     connect(prevBtn_, &QToolButton::clicked, this, &ControlPanel::prev);
     connect(nextBtn_, &QToolButton::clicked, this, &ControlPanel::next);
@@ -97,14 +154,33 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
 
     connect(seekSlider_, &QSlider::sliderMoved, this, &ControlPanel::onSeekMoved);
     connect(seekSlider_, &QSlider::sliderReleased, this, &ControlPanel::onSeekReleased);
+    connect(volumeDial_, &VolumeDial::valueChanged, this,
+            &ControlPanel::onVolumeChanged);
     connect(volumeSlider_, &QSlider::valueChanged, this,
-            [this](int value) { engine_.setVolume(static_cast<float>(value)); });
+            &ControlPanel::onVolumeChanged);
+    onVolumeChanged(volumeDial_->value());
+    setVolumeControlStyle(false);  // по умолчанию — обычный ползунок
 
     connect(repeatBtn_, &QToolButton::clicked, this, &ControlPanel::onRepeatClicked);
     connect(effectBtn_, &QToolButton::clicked, this,
             &ControlPanel::nextEffectRequested);
     connect(shuffleBtn_, &QToolButton::toggled, this,
             [this](bool on) { playlist_.setShuffle(on); });
+
+    // История prev() в shuffle: после любой перестройки порядка прежние
+    // индексы неприменимы, поэтому changed её очищает.
+    connect(&playlist_, &Playlist::changed, this, [this] {
+        history_.clear();
+        lastIndex_ = playlist_.currentIndex();
+    });
+    connect(&playlist_, &Playlist::currentChanged, this, [this](int index) {
+        if (navigatingHistory_) return;
+        if (playlist_.shuffle() && lastIndex_ >= 0 && index != lastIndex_) {
+            history_.append(lastIndex_);
+        }
+        lastIndex_ = index;
+    });
+    lastIndex_ = playlist_.currentIndex();
 
     connect(&engine_, &AudioEngine::positionChanged, this, &ControlPanel::onPositionChanged);
     connect(&engine_, &AudioEngine::durationChanged, this, &ControlPanel::onDurationChanged);
@@ -113,35 +189,58 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
 
     refreshRepeatButton();
     refreshTimeLabel(0);
+
+    // Фиксируем высоту всей нижней панели, чтобы она не менялась
+    // при переключении между ручкой и ползунком.
+    layout->activate();
+    setFixedHeight(sizeHint().height());
+}
+
+void ControlPanel::setVolumeControlStyle(bool useDial) {
+    volumeDial_->setVisible(useDial);
+    volumeSlider_->setVisible(!useDial);
 }
 
 void ControlPanel::next() {
     const int size = playlist_.size();
     if (size == 0) return;
-    int index = playlist_.currentIndex();
-    if (playlist_.shuffle() && size > 1) {
-        do {
-            index = QRandomGenerator::global()->bounded(size);
-        } while (index == playlist_.currentIndex());
-    } else {
-        index = (index + 1) % size;
-    }
-    playlist_.setCurrentIndex(index);
+    // Порядок shuffle уже хранится в Playlist: случайно выбирать индекс повторно
+    // нельзя, иначе воспроизведение расходится с отображаемой очередью.
+    playlist_.setCurrentIndex((playlist_.currentIndex() + 1) % size);
 }
 
 void ControlPanel::prev() {
     const int size = playlist_.size();
     if (size == 0) return;
-    int index = playlist_.currentIndex();
-    if (index < 0) index = size - 1;
-    playlist_.setCurrentIndex((index - 1 + size) % size);
+
+    int target = -1;
+    navigatingHistory_ = true;
+    if (playlist_.shuffle() && !history_.isEmpty()) {
+        target = history_.takeLast();
+    } else {
+        int index = playlist_.currentIndex();
+        if (index < 0) index = size - 1;
+        target = (index - 1 + size) % size;
+    }
+    playlist_.setCurrentIndex(target);
+    navigatingHistory_ = false;
+    // prev() историю не пополняет — иначе кнопка ходила бы по кругу.
+    lastIndex_ = target;
 }
 
 void ControlPanel::handleMediaFinished() {
-    if (playlist_.size() == 0) return;
+    const int size = playlist_.size();
+    if (size == 0) return;
     if (playlist_.repeat() == Playlist::Repeat::Track) {
         engine_.seek(0);
         engine_.play();
+        return;
+    }
+    // Ручной next() по-прежнему заворачивает список; автопереход — нет.
+    const bool stopAtEnd = playlist_.repeat() != Playlist::Repeat::Playlist &&
+                           (size == 1 || playlist_.currentIndex() == size - 1);
+    if (stopAtEnd) {
+        engine_.stop();
         return;
     }
     const int before = playlist_.currentIndex();
@@ -172,6 +271,18 @@ void ControlPanel::onSeekReleased() {
     engine_.seek(seekSlider_->value());
 }
 
+void ControlPanel::onVolumeChanged(int value) {
+    const QSignalBlocker dialBlocker(volumeDial_);
+    const QSignalBlocker sliderBlocker(volumeSlider_);
+    volumeDial_->setValue(value);
+    volumeSlider_->setValue(value);
+    engine_.setVolume(static_cast<float>(value));
+
+    const QString tip = tr("Громкость: %1%").arg(value);
+    volumeDial_->setToolTip(tip);
+    volumeSlider_->setToolTip(tip);
+}
+
 void ControlPanel::onRepeatClicked() {
     switch (playlist_.repeat()) {
     case Playlist::Repeat::Off:
@@ -189,6 +300,18 @@ void ControlPanel::onRepeatClicked() {
 
 void ControlPanel::setEffectName(const QString& name) {
     effectBtn_->setToolTip(tr("Эффект: %1").arg(name));
+}
+
+void ControlPanel::setMuted(bool muted) {
+    if (muted == muted_) return;
+    muted_ = muted;
+    if (muted) {
+        volumeBeforeMute_ = volumeDial_->value();
+        if (volumeBeforeMute_ <= 0) volumeBeforeMute_ = 100;
+        onVolumeChanged(0);
+    } else {
+        onVolumeChanged(volumeBeforeMute_);
+    }
 }
 
 void ControlPanel::refreshRepeatButton() {

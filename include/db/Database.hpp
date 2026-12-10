@@ -46,6 +46,7 @@ public:
 private:
     bool applyPragmas();
     bool migrateToV1();
+    bool migrateToV2();
 
     QString connectionName_;
 };

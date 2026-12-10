@@ -29,6 +29,7 @@ public:
     void removeAt(int index);
     void move(int from, int to);  // reorder (drag-and-drop в GUI)
     void clear();
+    void replaceTracks(const std::vector<Track>& tracks);  // новая очередь целиком
 
     int size() const;
     const Track& at(int index) const;
@@ -50,7 +51,10 @@ signals:
     void currentChanged(int index); // сменился текущий трек
 
 private:
+    void shuffleFrom(int start);
+
     std::vector<Track> tracks_;
+    std::vector<Track> originalTracks_;  // исходный порядок, пока shuffle_ == true
     int currentIndex_ = -1;
     Repeat repeat_ = Repeat::Off;
     bool shuffle_ = false;

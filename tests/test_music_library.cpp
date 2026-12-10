@@ -15,6 +15,8 @@
 #include <tag.h>
 #include <wavfile.h>
 
+#include <algorithm>
+
 #include "db/Database.hpp"
 #include "library/MusicLibrary.hpp"
 
@@ -77,6 +79,7 @@ bool TestMusicLibrary::writeTags(const QString& filePath) {
     wav.tag()->setArtist("Test Artist");
     wav.tag()->setAlbum("Test Album");
     wav.tag()->setGenre("Jazz");
+    wav.tag()->setTrack(3);
 
     auto* id3 = wav.ID3v2Tag();
     if (id3 == nullptr) return false;
@@ -117,7 +120,8 @@ void TestMusicLibrary::incrementalScanSkipsUnchangedFiles() {
     library.scan(musicDir.toStdString());
     QCOMPARE(changed.count(), 1);
     QCOMPARE(library.tracks().size(), std::size_t(2));
-    // Треки отсортированы по пути: Alpha раньше nested/Beta.
+    // Сортировка альбомная (альбом -> исполнитель -> номер -> название),
+    // при пустых тегах решает название: Alpha раньше Beta.
     QCOMPARE(library.tracks().at(0).title, QStringLiteral("Alpha"));
     QCOMPARE(library.tracks().at(1).title, QStringLiteral("Beta"));
 
@@ -136,7 +140,15 @@ void TestMusicLibrary::incrementalScanSkipsUnchangedFiles() {
     library.scan(musicDir.toStdString());
     QCOMPARE(changed.count(), 2);
     QCOMPARE(library.tracks().size(), std::size_t(2));
-    QCOMPARE(library.tracks().at(0).title, QStringLiteral("Cached Title"));
+    // Порядок альбомный (по названию), поэтому ищем трек, а не позицию:
+    // важно, что вернулся именно подменённый заголовок из кэша.
+    const auto cached = std::find_if(
+        library.tracks().begin(), library.tracks().end(), [](const Track& t) {
+            return t.title == QStringLiteral("Cached Title");
+        });
+    QVERIFY(cached != library.tracks().end());
+    QCOMPARE(QString::fromStdString(cached->path.filename().string()),
+             QStringLiteral("Alpha.mp3"));
 
     // Меняем mtime -> скан обязан перечитать теги и вернуть fallback-имя.
     QFile alphaFile(alpha);
@@ -187,12 +199,13 @@ void TestMusicLibrary::readsTagsGenreAndCachesCover() {
     QCOMPARE(track.artist, QStringLiteral("Test Artist"));
     QCOMPARE(track.album, QStringLiteral("Test Album"));
     QCOMPARE(track.genre, QStringLiteral("Jazz"));
+    QCOMPARE(track.trackNumber, 3);
     QVERIFY(track.durationMs > 900 && track.durationMs < 1100);
     QVERIFY(!track.coverData.isEmpty());
 
     QSqlQuery query(db.handle());
     QVERIFY(query.exec(QStringLiteral(
-        "SELECT t.cover_path, g.name "
+        "SELECT t.cover_path, g.name, t.track_number "
         "FROM tracks t JOIN genres g ON g.id = t.genre_id")));
     QVERIFY(query.next());
 
@@ -203,6 +216,7 @@ void TestMusicLibrary::readsTagsGenreAndCachesCover() {
     QVERIFY(QDir::cleanPath(coverPath).startsWith(
         QDir(Database::coversDir()).absolutePath()));
     QCOMPARE(query.value(1).toString(), QStringLiteral("Jazz"));
+    QCOMPARE(query.value(2).toInt(), 3);
 
     // Вторая строка в genres при повторном скане не появляется.
     QVERIFY(query.exec(QStringLiteral("SELECT COUNT(*) FROM genres WHERE name = 'Jazz'")));

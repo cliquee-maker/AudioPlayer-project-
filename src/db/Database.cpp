@@ -13,7 +13,7 @@
 namespace {
 
 // Актуальная версия схемы. Новая миграция = +1 и ветка в migrate().
-constexpr int kSchemaVersion = 1;
+constexpr int kSchemaVersion = 2;
 
 QStringList schemaV1Statements() {
     return {
@@ -186,6 +186,9 @@ bool Database::migrate() {
         case 0:
             ok = migrateToV1();
             break;
+        case 1:
+            ok = migrateToV2();
+            break;
         default:
             error = QStringLiteral("нет миграции с версии %1").arg(version);
             break;
@@ -217,6 +220,20 @@ bool Database::migrateToV1() {
     QString error;
     if (!execAll(handle(), schemaV1Statements(), &error)) {
         qWarning() << "Database: схема v1:" << error;
+        return false;
+    }
+    return true;
+}
+
+bool Database::migrateToV2() {
+    // Номер трека в альбоме: уже существующие БД получают колонку без
+    // пересоздания таблиц.
+    QString error;
+    if (!execAll(handle(),
+                 {QStringLiteral("ALTER TABLE tracks ADD COLUMN track_number INTEGER "
+                                 "NOT NULL DEFAULT 0")},
+                 &error)) {
+        qWarning() << "Database: схема v2:" << error;
         return false;
     }
     return true;

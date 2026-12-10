@@ -1,6 +1,10 @@
 #pragma once
 
+#include "library/Track.hpp"
+
 #include <QWidget>
+
+#include <vector>
 
 class LibraryModel;
 class MusicLibrary;
@@ -14,11 +18,16 @@ class LibraryPanel : public QWidget {
 public:
     explicit LibraryPanel(MusicLibrary& library, QWidget* parent = nullptr);
 
-signals:
-    void trackActivated(int sourceRow);  // двойной клик/Enter по треку
+    // Выбранный и следующие треки в порядке proxy (сортировка/фильтр каталога).
+    std::vector<Track> tracksFrom(int sourceRow) const;
 
-private slots:
+public slots:
     void chooseFolder();
+
+signals:
+    void trackActivated(int sourceRow);         // двойной клик/Enter по треку
+    void trackQueued(int sourceRow);            // «Добавить в очередь»
+    void trackPlaylistRequested(int sourceRow); // «Добавить в плейлист…»
 
 private:
     MusicLibrary& library_;

@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <system_error>
 #include <utility>
@@ -190,6 +191,32 @@ QByteArray readCover(const std::filesystem::path& path) {
     return {};
 }
 
+qint64 fallbackDurationMs(const std::filesystem::path& path) {
+    const auto hash = std::hash<std::string>{}(path.string());
+    return 120000 + static_cast<qint64>(hash % 180001);
+}
+
+// Порядок библиотеки (и плейлиста): альбом -> исполнитель -> номер трека.
+// Пустой альбом и неизвестный номер уходят в конец.
+bool compareForAlbumOrder(const Track& a, const Track& b) {
+    if (a.album.isEmpty() != b.album.isEmpty()) return b.album.isEmpty();
+
+    int cmp = QString::compare(a.album, b.album, Qt::CaseInsensitive);
+    if (cmp != 0) return cmp < 0;
+    cmp = QString::compare(a.artist, b.artist, Qt::CaseInsensitive);
+    if (cmp != 0) return cmp < 0;
+
+    if (a.trackNumber != b.trackNumber) {
+        if (a.trackNumber == 0) return false;
+        if (b.trackNumber == 0) return true;
+        return a.trackNumber < b.trackNumber;
+    }
+
+    cmp = QString::compare(a.title, b.title, Qt::CaseInsensitive);
+    if (cmp != 0) return cmp < 0;
+    return a.path < b.path;
+}
+
 Track readTrackMetadata(const std::filesystem::path& path) {
     Track track;
     track.path = canonicalPath(path);
@@ -200,6 +227,7 @@ Track readTrackMetadata(const std::filesystem::path& path) {
             track.title = toQString(tag->title());
             track.artist = toQString(tag->artist());
             track.album = toQString(tag->album());
+            track.trackNumber = static_cast<int>(tag->track());
             track.genre = toQString(tag->genre()).trimmed();
         }
         if (const TagLib::AudioProperties* properties = media.audioProperties()) {
@@ -212,6 +240,8 @@ Track readTrackMetadata(const std::filesystem::path& path) {
     }
     track.artist = track.artist.trimmed();
     track.album = track.album.trimmed();
+    // Битый/пустой файл: положительная длительность нужна GUI и статистике.
+    if (track.durationMs <= 0) track.durationMs = fallbackDurationMs(track.path);
     track.coverData = readCover(track.path);
     return track;
 }
@@ -319,12 +349,11 @@ void loadTracksFromDatabase(const QSqlDatabase& db, std::vector<Track>& tracks) 
     QSqlQuery query(db);
     const bool ok = query.exec(QStringLiteral(
         "SELECT t.path, t.title, IFNULL(a.name, ''), IFNULL(al.title, ''), "
-        "       IFNULL(g.name, ''), t.duration_ms, t.cover_path "
+        "       IFNULL(g.name, ''), t.duration_ms, t.cover_path, t.track_number "
         "FROM tracks t "
         "LEFT JOIN artists a ON a.id = t.artist_id "
         "LEFT JOIN albums  al ON al.id = t.album_id "
-        "LEFT JOIN genres  g ON g.id = t.genre_id "
-        "ORDER BY t.path"));
+        "LEFT JOIN genres  g ON g.id = t.genre_id"));
     if (!ok) {
         qWarning() << "MusicLibrary: не удалось загрузить треки:" << query.lastError().text();
         return;
@@ -339,8 +368,11 @@ void loadTracksFromDatabase(const QSqlDatabase& db, std::vector<Track>& tracks) 
         track.genre = query.value(4).toString();
         track.durationMs = query.value(5).toLongLong();
         track.coverData = loadCover(query.value(6).toString());
+        track.trackNumber = query.value(7).toInt();
         tracks.push_back(std::move(track));
     }
+
+    std::sort(tracks.begin(), tracks.end(), compareForAlbumOrder);
 }
 
 void scanWithoutDatabase(const std::filesystem::path& dir, std::vector<Track>& tracks) {
@@ -348,6 +380,7 @@ void scanWithoutDatabase(const std::filesystem::path& dir, std::vector<Track>& t
     for (const auto& file : collectAudioFiles(dir)) {
         tracks.push_back(readTrackMetadata(file));
     }
+    std::sort(tracks.begin(), tracks.end(), compareForAlbumOrder);
 }
 
 }  // namespace
@@ -414,13 +447,14 @@ void MusicLibrary::scan(const std::filesystem::path& dir) {
     QSqlQuery insertTrack(db);
     insertTrack.prepare(QStringLiteral(
         "INSERT INTO tracks(path, title, artist_id, album_id, genre_id, duration_ms, "
-        "                   cover_path, file_mtime, file_size, added_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
+        "                   cover_path, file_mtime, file_size, added_at, track_number) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
 
     QSqlQuery updateTrack(db);
     updateTrack.prepare(QStringLiteral(
         "UPDATE tracks SET title = ?, artist_id = ?, album_id = ?, genre_id = ?, "
-        "                  duration_ms = ?, cover_path = ?, file_mtime = ?, file_size = ? "
+        "                  duration_ms = ?, cover_path = ?, file_mtime = ?, file_size = ?, "
+        "                  track_number = ? "
         "WHERE id = ?"));
 
     QSet<QString> scannedPaths;
@@ -458,6 +492,7 @@ void MusicLibrary::scan(const std::filesystem::path& dir) {
             insertTrack.addBindValue(mtime);
             insertTrack.addBindValue(size);
             insertTrack.addBindValue(QDateTime::currentMSecsSinceEpoch());
+            insertTrack.addBindValue(track.trackNumber);
             if (!insertTrack.exec()) {
                 qWarning() << "MusicLibrary: INSERT трека" << pathKey << ":"
                            << insertTrack.lastError().text();
@@ -471,6 +506,7 @@ void MusicLibrary::scan(const std::filesystem::path& dir) {
             updateTrack.addBindValue(coverPath.isEmpty() ? QVariant() : coverPath);
             updateTrack.addBindValue(mtime);
             updateTrack.addBindValue(size);
+            updateTrack.addBindValue(track.trackNumber);
             updateTrack.addBindValue(knownIt->id);
             if (!updateTrack.exec()) {
                 qWarning() << "MusicLibrary: UPDATE трека" << pathKey << ":"

@@ -35,6 +35,15 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Multimedia Sql Network)
 find_package(nlohmann_json QUIET)
 find_package(taglib QUIET)
 
+# Ubuntu/Debian libtag1-dev не содержит CMake-конфига (в отличие от Arch и
+# vcpkg), только pkg-config-файл taglib.pc. Пробуем его как запасной путь.
+if(NOT taglib_FOUND)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(TAGLIB QUIET IMPORTED_TARGET taglib)
+    endif()
+endif()
+
 # --- nlohmann/json (header-only) ---
 if(NOT nlohmann_json_FOUND AND AUDIOPLAYER_FETCH_DEPS)
     message(STATUS "nlohmann_json не найден -> FetchContent")
@@ -49,7 +58,7 @@ if(NOT nlohmann_json_FOUND AND AUDIOPLAYER_FETCH_DEPS)
 endif()
 
 # --- TagLib ---
-if(NOT taglib_FOUND AND AUDIOPLAYER_FETCH_DEPS)
+if(NOT taglib_FOUND AND NOT TAGLIB_FOUND AND AUDIOPLAYER_FETCH_DEPS)
     message(STATUS "taglib не найден -> FetchContent")
     include(FetchContent)
     # TagLib требует zlib
@@ -84,9 +93,9 @@ if(NOT nlohmann_json_FOUND)
     message(FATAL_ERROR "Не найден nlohmann/json. Установите его (vcpkg install nlohmann-json) "
                         "или включите -DAUDIOPLAYER_FETCH_DEPS=ON")
 endif()
-if(NOT taglib_FOUND)
-    message(FATAL_ERROR "Не найден TagLib. Установите его (vcpkg install taglib) "
-                        "или включите -DAUDIOPLAYER_FETCH_DEPS=ON")
+if(NOT taglib_FOUND AND NOT TAGLIB_FOUND)
+    message(FATAL_ERROR "Не найден TagLib. Установите его (vcpkg install taglib, "
+                        "libtag1-dev или taglib) или включите -DAUDIOPLAYER_FETCH_DEPS=ON")
 endif()
 
 # У разных дистрибутивов/способов сборки имя таргета TagLib отличается:
@@ -96,6 +105,8 @@ if(TARGET TagLib::TagLib)
     set(AUDIOPLAYER_TAGLIB_TARGET TagLib::TagLib)
 elseif(TARGET TagLib::tag)
     set(AUDIOPLAYER_TAGLIB_TARGET TagLib::tag)
+elseif(TARGET PkgConfig::TAGLIB)
+    set(AUDIOPLAYER_TAGLIB_TARGET PkgConfig::TAGLIB)
 elseif(TARGET taglib::taglib)
     set(AUDIOPLAYER_TAGLIB_TARGET taglib::taglib)
 elseif(TARGET taglib)
@@ -105,7 +116,7 @@ else()
 endif()
 
 # --- Аудиодвижок (QMediaPlayer + QAudioOutput) ---
-# Отдельная библиотека: от неё зависят и GUI, и (позже) тесты.
+# Отдельная библиотека: от неё зависит GUI.
 add_library(audio STATIC
     src/audio/AudioEngine.cpp
     include/audio/AudioEngine.hpp  # для AUTOMOC (Q_OBJECT)
@@ -113,17 +124,25 @@ add_library(audio STATIC
 target_include_directories(audio PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(audio PUBLIC Qt6::Core Qt6::Multimedia)
 
-# --- Слой данных (этапы 1–2: SQLite через Qt6::Sql) ---
-# Database + реализации контрактов MusicLibrary/Playlist/ListeningStats.
-# MusicLibrary уже настоящая (инкрементальный кэш); Playlist и ListeningStats
-# пока остаются заглушками из src/stubs до этапов 3–4.
-add_library(persistence STATIC
+# --- Библиотека треков/плейлистов/данных (тестируемая логика) ---
+# Вынесена из app в отдельный таргет, чтобы тесты линковались с той же
+# реализацией, что и приложение. Заголовки с Q_OBJECT перечислены здесь,
+# чтобы AUTOMOC генерировал метаобъекты ровно один раз.
+# MusicLibrary/ListeningStats здесь настоящие; Playlist пока из src/stubs.
+add_library(library STATIC
+    src/library/PlaylistStore.cpp
+    src/library/MusicLibrary.cpp
     src/db/Database.cpp
     src/stats/StatsDatabase.cpp
     src/stats/ListeningStats.cpp
     src/stats/PlaybackTracker.cpp
     src/recommend/RecommendationEngine.cpp
     src/recommend/RecommendationService.cpp
+    src/stubs/PlaylistStub.cpp
+    include/library/Track.hpp
+    include/library/MusicLibrary.hpp
+    include/library/Playlist.hpp
+    include/library/PlaylistStore.hpp
     include/db/Database.hpp
     include/stats/StatsDatabase.hpp
     include/stats/ListeningStats.hpp
@@ -131,14 +150,9 @@ add_library(persistence STATIC
     include/recommend/RecommendationTypes.hpp
     include/recommend/RecommendationEngine.hpp
     include/recommend/RecommendationService.hpp
-    src/library/MusicLibrary.cpp
-    src/stubs/PlaylistStub.cpp
-    include/library/Track.hpp
-    include/library/MusicLibrary.hpp
-    include/library/Playlist.hpp
 )
-target_include_directories(persistence PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(persistence PUBLIC
+target_include_directories(library PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(library PUBLIC
     Qt6::Core
     Qt6::Sql
     nlohmann_json::nlohmann_json
@@ -146,7 +160,7 @@ target_link_libraries(persistence PUBLIC
 )
 
 # --- Сетевые сервисы (этап 4: тексты песен LRCLIB) ---
-# Отдельный таргет: сеть не тянется в data/persistence и тестируется через
+# Отдельный таргет: сеть не тянется в library и тестируется через
 # подменяемый HttpHandler без реальных запросов.
 add_library(services STATIC
     src/api/HttpClient.cpp
@@ -168,52 +182,62 @@ add_library(services STATIC
 )
 target_include_directories(services PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(services PUBLIC
-    persistence
+    library
     Qt6::Core
     Qt6::Network
 )
 
 # --- GUI (этап 3) ---
-# Контракты-заголовки (include/...) перечислены в источниках gui:
-# AUTOMOC сканирует только заголовки из sources таргета, так moc
-# сгенерируется ровно один раз и не будет дублей символов при линковке.
+# Заголовки include/gui/*.hpp перечислены в источниках gui: AUTOMOC
+# сканирует только заголовки из sources таргета, так moc сгенерируется
+# ровно один раз и не будет дублей символов при линковке. Заголовки
+# library/ и stats/ живут в таргете library, чтобы не дублировать moc.
 add_library(gui STATIC
+    src/gui/AlbumCoverWidget.cpp
     src/gui/ControlPanel.cpp
     src/gui/LibraryModel.cpp
     src/gui/LibraryPanel.cpp
     src/gui/MainWindow.cpp
     src/gui/LyricsPanel.cpp
+    src/gui/PlaylistsPanel.cpp
+    src/gui/QueuePanel.cpp
+    src/gui/RecommendationsPanel.cpp
     src/gui/SimulatedVisualSource.cpp
     src/gui/TrackInfoPanel.cpp
     src/gui/Visualizer.cpp
+    src/gui/VolumeDial.cpp
     # Заголовки лежат в include/gui/, а не рядом с .cpp — перечисляем явно,
     # иначе AUTOMOC их не найдёт и не будет vtable (Q_OBJECT).
+    include/gui/AlbumCoverWidget.hpp
     include/gui/ControlPanel.hpp
     include/gui/LibraryModel.hpp
     include/gui/LibraryPanel.hpp
     include/gui/MainWindow.hpp
     include/gui/LyricsPanel.hpp
+    include/gui/PlaylistsPanel.hpp
+    include/gui/QueuePanel.hpp
+    include/gui/RecommendationsPanel.hpp
     include/gui/SimulatedVisualSource.hpp
     include/gui/TrackInfoPanel.hpp
     include/gui/Visualizer.hpp
+    include/gui/VolumeDial.hpp
     include/gui/IVisualSource.hpp
-    include/gui/SimulatedVisualSource.hpp
 )
 target_include_directories(gui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(gui PUBLIC
     audio
+    library
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Multimedia
 )
 
 # --- Приложение ---
-# Заглушки контрактов теперь живут в таргете persistence, app от них не зависит.
+# Реализации контрактов живут в таргете library, поэтому приложение
+# линкуется только с ним.
 add_executable(app
     src/main.cpp
+    assets/resources.qrc
 )
-target_link_libraries(app PRIVATE
-    gui
-    persistence
-)
+target_link_libraries(app PRIVATE gui library)
 
 # Путь к assets на случай запуска не из корня проекта
 target_compile_definitions(app PRIVATE
@@ -238,10 +262,10 @@ if(WIN32)
     endif()
 endif()
 
-# --- Тесты (ctest) ---
-# Сами тесты описываются в tests/CMakeLists.txt (add_executable + add_test),
-# подключаем папку, как только этот файл появится.
-enable_testing()
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
+# --- Тесты (CTest) ---
+# Тесты описаны в tests/CMakeLists.txt. BUILD_TESTING=OFF полностью
+# отключает их сборку (например, для релизной сборки приложения).
+include(CTest)
+if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()

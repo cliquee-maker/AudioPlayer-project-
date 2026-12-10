@@ -16,7 +16,7 @@ private slots:
     void sqliteDriverAvailable();
     void defaultPathIsAbsolute();
     void openCreatesDatabaseFile();
-    void migrateCreatesSchemaV1();
+    void migrateCreatesCurrentSchema();
     void migrateIsIdempotent();
     void pragmasApplied();
     void transactionRollsBack();
@@ -68,14 +68,14 @@ void TestDatabase::openCreatesDatabaseFile() {
     QVERIFY(QFile::exists(dbPath));
 }
 
-void TestDatabase::migrateCreatesSchemaV1() {
+void TestDatabase::migrateCreatesCurrentSchema() {
     QTemporaryDir tempDir;
     QVERIFY(tempDir.isValid());
 
     Database db(uniqueConnectionName());
     QVERIFY(db.open(tempDir.filePath(QStringLiteral("library.db"))));
     QVERIFY(db.migrate());
-    QCOMPARE(db.schemaVersion(), 1);
+    QCOMPARE(db.schemaVersion(), 2);
 
     QStringList expectedTables = {
         QStringLiteral("albums"),
@@ -103,6 +103,14 @@ void TestDatabase::migrateCreatesSchemaV1() {
     QVERIFY(indexes.contains(QStringLiteral("idx_tracks_genre")));
     QVERIFY(indexes.contains(QStringLiteral("idx_play_events_time")));
 
+    // Миграция v1 -> v2: номер трека в альбоме.
+    QStringList columns;
+    QSqlQuery tableInfo(db.handle());
+    QVERIFY(tableInfo.exec(QStringLiteral("PRAGMA table_info(tracks)")));
+    while (tableInfo.next()) columns.append(tableInfo.value(1).toString());
+    QVERIFY2(columns.contains(QStringLiteral("track_number")),
+             qPrintable(columns.join(QStringLiteral(", "))));
+
     // Схема рабочая: вставляем строку и читаем её обратно.
     QSqlQuery query(db.handle());
     QVERIFY2(query.exec(QStringLiteral("INSERT INTO artists(name) VALUES ('Test Artist')")),
@@ -123,7 +131,7 @@ void TestDatabase::migrateIsIdempotent() {
         QVERIFY(db.open(dbPath));
         QVERIFY(db.migrate());
         QVERIFY(db.migrate());
-        QCOMPARE(db.schemaVersion(), 1);
+        QCOMPARE(db.schemaVersion(), 2);
     }
 
     // Повторное открытие уже существующей БД не должно ничего ломать.
@@ -131,7 +139,7 @@ void TestDatabase::migrateIsIdempotent() {
         Database db(connection);
         QVERIFY(db.open(dbPath));
         QVERIFY(db.migrate());
-        QCOMPARE(db.schemaVersion(), 1);
+        QCOMPARE(db.schemaVersion(), 2);
     }
 }
 
