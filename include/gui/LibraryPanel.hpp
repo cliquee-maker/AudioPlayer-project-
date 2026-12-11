@@ -8,6 +8,7 @@
 
 class LibraryModel;
 class MusicLibrary;
+class QEvent;
 class QLabel;
 class QLineEdit;
 class QSortFilterProxyModel;
@@ -29,6 +30,9 @@ signals:
     void trackQueued(int sourceRow);            // «Добавить в очередь»
     void trackPlaylistRequested(int sourceRow); // «Добавить в плейлист…»
 
+protected:
+    void changeEvent(QEvent* event) override;
+
 private:
     MusicLibrary& library_;
     LibraryModel* model_;
@@ -36,4 +40,5 @@ private:
     QTableView* view_;
     QLabel* folderLabel_;
     QLineEdit* search_;
+    bool hasCustomFolder_ = false;
 };

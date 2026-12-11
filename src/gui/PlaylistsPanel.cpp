@@ -6,6 +6,7 @@
 
 #include <QAction>
 #include <QDir>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
@@ -121,7 +122,26 @@ PlaylistsPanel::PlaylistsPanel(PlaylistStore& store, QWidget* parent)
             });
     connect(&store_, &PlaylistStore::changed, this, &PlaylistsPanel::refresh);
 
+    retranslateUi_ = [this, title, backButton, createButton, hint] {
+        title->setText(tr("Мои плейлисты"));
+        backButton->setText(tr("К каталогу"));
+        createButton->setText(tr("Создать плейлист"));
+        hint->setText(
+            tr("Выберите плейлист и нажмите «Добавить треки…» либо используйте "
+               "ПКМ в каталоге."));
+        addTracksButton_->setText(tr("Добавить треки…"));
+        playButton_->setText(tr("Играть"));
+    };
+
     refresh();
+}
+
+void PlaylistsPanel::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::LanguageChange && retranslateUi_) {
+        retranslateUi_();
+        refresh();
+    }
+    QWidget::changeEvent(event);
 }
 
 void PlaylistsPanel::createPlaylist() {
@@ -181,7 +201,7 @@ void PlaylistsPanel::refresh() {
     for (const PlaylistStore::Entry& entry : store_.playlists()) {
         if (entry.kind != PlaylistStore::Kind::User) continue;
         auto* item = new QListWidgetItem(
-            entry.name + QStringLiteral("\nТреков: %1").arg(entry.playlist->size()),
+            entry.name + QLatin1Char('\n') + tr("Треков: %1").arg(entry.playlist->size()),
             playlists_);
         item->setData(Qt::UserRole, entry.name);
         if (entry.name.compare(selected, Qt::CaseInsensitive) == 0) {

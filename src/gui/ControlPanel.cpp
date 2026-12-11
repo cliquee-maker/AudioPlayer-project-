@@ -5,6 +5,7 @@
 #include "library/Playlist.hpp"
 #include "library/Track.hpp"
 
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSignalBlocker>
@@ -113,8 +114,8 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
         center->addStretch(1);
     }
 
-    auto* volumeLabel = new QLabel(QStringLiteral("Громкость"), this);
-    volumeLabel->setAlignment(Qt::AlignCenter);
+    volumeLabel_ = new QLabel(tr("Громкость"), this);
+    volumeLabel_->setAlignment(Qt::AlignCenter);
 
     // Высота области фиксирована по размеру ручки, чтобы нижняя панель
     // не «прыгала» при переключении вида регулятора.
@@ -131,7 +132,7 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
 
     auto* volumeBox = new QVBoxLayout;
     volumeBox->setSpacing(4);
-    volumeBox->addWidget(volumeLabel);
+    volumeBox->addWidget(volumeLabel_);
     volumeBox->addWidget(volumeContent, 0, Qt::AlignHCenter);
 
     auto* layout = new QHBoxLayout(this);
@@ -194,6 +195,18 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     // при переключении между ручкой и ползунком.
     layout->activate();
     setFixedHeight(sizeHint().height());
+}
+
+void ControlPanel::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::LanguageChange) {
+        volumeLabel_->setText(tr("Громкость"));
+        shuffleBtn_->setToolTip(tr("Перемешать"));
+        refreshRepeatButton();
+        const QString tip = tr("Громкость: %1%").arg(volumeDial_->value());
+        volumeDial_->setToolTip(tip);
+        volumeSlider_->setToolTip(tip);
+    }
+    QWidget::changeEvent(event);
 }
 
 void ControlPanel::setVolumeControlStyle(bool useDial) {

@@ -3,7 +3,10 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <functional>
+
 class PlaylistStore;
+class QEvent;
 class QListWidget;
 class QPushButton;
 
@@ -24,6 +27,9 @@ signals:
     void playRequested(const QString& name);
     void trackQueueRequested(const QString& name, int trackIndex);
 
+protected:
+    void changeEvent(QEvent* event) override;
+
 private:
     void refresh();
     void refreshTracks();
@@ -34,4 +40,5 @@ private:
     QListWidget* tracks_;
     QPushButton* addTracksButton_;
     QPushButton* playButton_;
+    std::function<void()> retranslateUi_;
 };

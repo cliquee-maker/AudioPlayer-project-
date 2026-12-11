@@ -53,6 +53,10 @@ void LibraryModel::setTracks(std::vector<Track> tracks) {
     endResetModel();
 }
 
+void LibraryModel::refreshHeaders() {
+    emit headerDataChanged(Qt::Horizontal, 0, columnCount() - 1);
+}
+
 const std::vector<Track>& LibraryModel::tracks() const {
     return library_ != nullptr ? library_->tracks() : ownedTracks_;
 }
