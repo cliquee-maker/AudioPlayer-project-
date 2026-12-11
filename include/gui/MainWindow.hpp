@@ -4,6 +4,8 @@
 
 #include <QMainWindow>
 
+#include <functional>
+
 class AudioEngine;
 class ControlPanel;
 class ListeningStats;
@@ -25,6 +27,9 @@ public:
                MusicBrainzClient* musicBrainz = nullptr,
                QWidget* parent = nullptr);
 
+protected:
+    void changeEvent(QEvent* event) override;
+
 private:
     void refreshApiRecommendations();
 
@@ -41,4 +46,5 @@ private:
     TrackInfoPanel* trackInfo_ = nullptr;
     RecommendationsPanel* recommendationsPanel_ = nullptr;
     bool apiLoaded_ = false;
+    std::function<void()> retranslateUi_;
 };

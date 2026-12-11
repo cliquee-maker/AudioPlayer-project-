@@ -2,6 +2,7 @@
 
 #include "api/MusicBrainzClient.hpp"
 #include "audio/AudioEngine.hpp"
+#include "gui/AppTranslator.hpp"
 #include "gui/ControlPanel.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
@@ -20,7 +21,9 @@
 
 #include <QAction>
 #include <QActionGroup>
+#include <QCoreApplication>
 #include <QDir>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
@@ -273,6 +276,35 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
                 QSettings().setValue(QStringLiteral("personalization/vinylCover"), vinyl);
             });
 
+    personalizationMenu->addSeparator();
+    auto* languageMenu = personalizationMenu->addMenu(tr("Язык"));
+    auto* languageGroup = new QActionGroup(this);
+    languageGroup->setExclusive(true);
+
+    auto* ruAction = languageMenu->addAction(QStringLiteral("Русский"));
+    ruAction->setObjectName(QStringLiteral("languageRuAction"));
+    ruAction->setCheckable(true);
+    auto* enAction = languageMenu->addAction(QStringLiteral("English"));
+    enAction->setObjectName(QStringLiteral("languageEnAction"));
+    enAction->setCheckable(true);
+    languageGroup->addAction(ruAction);
+    languageGroup->addAction(enAction);
+
+    const QString lang =
+        settings.value(QStringLiteral("personalization/language"), QStringLiteral("ru"))
+            .toString();
+    (lang.compare(QStringLiteral("en"), Qt::CaseInsensitive) == 0 ? enAction : ruAction)
+        ->setChecked(true);
+    AppTranslator::apply(lang);
+
+    connect(languageGroup, &QActionGroup::triggered, this,
+            [enAction](QAction* action) {
+                const QString chosen =
+                    action == enAction ? QStringLiteral("en") : QStringLiteral("ru");
+                QSettings().setValue(QStringLiteral("personalization/language"), chosen);
+                AppTranslator::apply(chosen);
+            });
+
     auto* helpMenu = menuBar()->addMenu(tr("Справка"));
     auto* aboutAction = helpMenu->addAction(tr("О программе"));
     connect(aboutAction, &QAction::triggered, this, [this] {
@@ -509,6 +541,62 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
 
     setWindowTitle(QStringLiteral("LOCAL AUDIO PLAYER"));
     resize(760, 560);
+
+    retranslateUi_ = [this, musicMenu, openFileAction, prevAction, playAction, stopAction,
+                      nextAction, muteAction, favoriteAction, quitAction, playlistMenu,
+                      openFolderAction, clearPlaylistAction, myPlaylistsAction,
+                      newPlaylistAction, serviceMenu, recommendationsAction, nextEffectAction,
+                      equalizerAction, personalizationMenu, dialAction, sliderAction,
+                      staticCoverAction, vinylCoverAction, languageMenu, helpMenu, aboutAction,
+                      detailsPlaceholder, detailTabs, detailTabBar, detailsToggleAction] {
+        musicMenu->setTitle(tr("Музыка"));
+        openFileAction->setText(tr("Открыть файл…"));
+        prevAction->setText(tr("Предыдущий трек"));
+        playAction->setText(engine_.isPlaying() ? tr("Пауза") : tr("Играть"));
+        stopAction->setText(tr("Стоп"));
+        nextAction->setText(tr("Следующий трек"));
+        muteAction->setText(tr("Приглушить звук"));
+        favoriteAction->setText(tr("В любимые"));
+        quitAction->setText(tr("Выход"));
+
+        playlistMenu->setTitle(tr("Плейлист"));
+        openFolderAction->setText(tr("Открыть папку…"));
+        clearPlaylistAction->setText(tr("Очистить очередь"));
+        myPlaylistsAction->setText(tr("Мои плейлисты"));
+        newPlaylistAction->setText(tr("Создать плейлист…"));
+
+        serviceMenu->setTitle(tr("Сервис"));
+        recommendationsAction->setText(tr("Рекомендации"));
+        nextEffectAction->setText(tr("Следующий эффект визуализации"));
+        equalizerAction->setText(tr("Эквалайзер…"));
+
+        personalizationMenu->setTitle(tr("Персонализация"));
+        dialAction->setText(tr("Круглая ручка громкости"));
+        sliderAction->setText(tr("Обычный ползунок громкости"));
+        staticCoverAction->setText(tr("Обычная обложка"));
+        vinylCoverAction->setText(tr("Крутящийся винил (обложка)"));
+        languageMenu->setTitle(tr("Язык"));
+
+        helpMenu->setTitle(tr("Справка"));
+        aboutAction->setText(tr("О программе"));
+
+        detailsPlaceholder->setText(QStringLiteral("▸  ") + tr("Текст песни / Очередь"));
+        detailsPlaceholder->setToolTip(tr("ПКМ — развернуть"));
+        detailTabs->setTabText(0, tr("Текст песни"));
+        detailTabs->setTabText(1, tr("Очередь"));
+        detailTabBar->setToolTip(tr("ПКМ — свернуть"));
+        detailsToggleAction->setText(detailTabs->isVisible() ? tr("Свернуть")
+                                                             : tr("Развернуть"));
+        control_->setEffectName(visualizer_->modeName());
+    };
+    retranslateUi_();
+}
+
+void MainWindow::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::LanguageChange && retranslateUi_) {
+        retranslateUi_();
+    }
+    QMainWindow::changeEvent(event);
 }
 
 void MainWindow::refreshApiRecommendations() {
@@ -547,8 +635,11 @@ void MainWindow::refreshApiRecommendations() {
         [self, seedArtist](const QList<MbArtistMatch>& matches, const QString& error) {
             if (!self) return;
             if (!error.isEmpty()) {
+                QString shownError = QCoreApplication::translate(
+                    "App", error.toUtf8().constData());
+                if (shownError.isEmpty()) shownError = error;
                 self->recommendationsPanel_->setApiText(
-                    tr("Ошибка MusicBrainz для «%1»: %2").arg(seedArtist, error));
+                    tr("Ошибка MusicBrainz для «%1»: %2").arg(seedArtist, shownError));
                 return;
             }
             if (matches.isEmpty()) {
@@ -610,8 +701,11 @@ void MainWindow::refreshApiRecommendations() {
                             }
                             lines << QString();
                             if (!releaseError.isEmpty()) {
+                                QString shownReleaseError = QCoreApplication::translate(
+                                    "App", releaseError.toUtf8().constData());
+                                if (shownReleaseError.isEmpty()) shownReleaseError = releaseError;
                                 lines << tr("Не удалось получить список релизов: %1")
-                                             .arg(releaseError);
+                                             .arg(shownReleaseError);
                             } else if (missing.isEmpty()) {
                                 lines << tr("Все найденные релизы уже есть в вашей библиотеке.");
                             } else {
