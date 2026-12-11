@@ -1,0 +1,224 @@
+#include "gui/AppTranslator.hpp"
+
+#include <QByteArray>
+#include <QCoreApplication>
+#include <QHash>
+#include <QPointer>
+
+#include <cstring>
+
+namespace {
+
+const QHash<QByteArray, QString>& englishTable() {
+    static const QHash<QByteArray, QString> table = {
+        // --- MainWindow: меню и действия ---
+        {"Музыка", QStringLiteral("Music")},
+        {"Открыть файл…", QStringLiteral("Open file…")},
+        {"Открыть аудиофайл", QStringLiteral("Open audio file")},
+        {"Аудиофайлы (*.mp3 *.wav *.ogg *.flac);;Все файлы (*)",
+         QStringLiteral("Audio files (*.mp3 *.wav *.ogg *.flac);;All files (*)")},
+        {"Предыдущий трек", QStringLiteral("Previous track")},
+        {"Играть", QStringLiteral("Play")},
+        {"Пауза", QStringLiteral("Pause")},
+        {"Стоп", QStringLiteral("Stop")},
+        {"Следующий трек", QStringLiteral("Next track")},
+        {"Приглушить звук", QStringLiteral("Mute")},
+        {"В любимые", QStringLiteral("Add to favorites")},
+        {"Выход", QStringLiteral("Quit")},
+        {"Плейлист", QStringLiteral("Playlist")},
+        {"Открыть папку…", QStringLiteral("Open folder…")},
+        {"Очистить очередь", QStringLiteral("Clear queue")},
+        {"Мои плейлисты", QStringLiteral("My playlists")},
+        {"Создать плейлист…", QStringLiteral("New playlist…")},
+        {"Сервис", QStringLiteral("Tools")},
+        {"Рекомендации", QStringLiteral("Recommendations")},
+        {"Следующий эффект визуализации", QStringLiteral("Next visualizer effect")},
+        {"Эквалайзер…", QStringLiteral("Equalizer…")},
+        {"Эквалайзер", QStringLiteral("Equalizer")},
+        {"Эквалайзер пока не реализован.",
+         QStringLiteral("Equalizer is not implemented yet.")},
+        {"Персонализация", QStringLiteral("Personalization")},
+        {"Круглая ручка громкости", QStringLiteral("Rotary volume knob")},
+        {"Обычный ползунок громкости", QStringLiteral("Standard volume slider")},
+        {"Обычная обложка", QStringLiteral("Standard album cover")},
+        {"Крутящийся винил (обложка)", QStringLiteral("Spinning vinyl cover")},
+        {"Язык", QStringLiteral("Language")},
+        {"Справка", QStringLiteral("Help")},
+        {"О программе", QStringLiteral("About")},
+        {"<b>LOCAL AUDIO PLAYER</b><br>"
+         "Локальный аудиоплеер с библиотекой, плейлистами и визуализацией.",
+         QStringLiteral("<b>LOCAL AUDIO PLAYER</b><br>"
+                        "Local audio player with library, playlists and visualizer.")},
+        {"Текст песни / Очередь", QStringLiteral("Lyrics / Queue")},
+        {"ПКМ — развернуть", QStringLiteral("Right-click to expand")},
+        {"Текст песни", QStringLiteral("Lyrics")},
+        {"Очередь", QStringLiteral("Queue")},
+        {"ПКМ — свернуть", QStringLiteral("Right-click to collapse")},
+        {"Свернуть", QStringLiteral("Collapse")},
+        {"Развернуть", QStringLiteral("Expand")},
+        {"Воспроизведение", QStringLiteral("Playback")},
+        {"Не удалось открыть файл:\n%1", QStringLiteral("Could not open file:\n%1")},
+        {"Добавить в плейлист", QStringLiteral("Add to playlist")},
+        {"Сначала создайте плейлист.", QStringLiteral("Create a playlist first.")},
+        {"Плейлист:", QStringLiteral("Playlist:")},
+
+        // --- MainWindow: MusicBrainz ---
+        {"Добавьте треки с тегом исполнителя, чтобы загрузить рекомендации из MusicBrainz.",
+         QStringLiteral("Add tracks with an artist tag to load recommendations from MusicBrainz.")},
+        {"Загрузка данных MusicBrainz для «%1»…",
+         QStringLiteral("Loading MusicBrainz data for \"%1\"…")},
+        {"Ошибка MusicBrainz для «%1»: %2",
+         QStringLiteral("MusicBrainz error for \"%1\": %2")},
+        {"Исполнитель «%1» не найден в MusicBrainz.",
+         QStringLiteral("Artist \"%1\" not found on MusicBrainz.")},
+        {"Исполнитель (MusicBrainz): %1",
+         QStringLiteral("Artist (MusicBrainz): %1")},
+        {"Жанры: %1", QStringLiteral("Genres: %1")},
+        {"Не удалось получить список релизов: %1",
+         QStringLiteral("Failed to load releases: %1")},
+        {"Все найденные релизы уже есть в вашей библиотеке.",
+         QStringLiteral("All found releases are already in your library.")},
+        {"Релизы, которых нет в библиотеке:",
+         QStringLiteral("Releases not in your library:")},
+        {"дата неизвестна", QStringLiteral("date unknown")},
+
+        // --- LibraryModel и LibraryPanel ---
+        {"Название", QStringLiteral("Title")},
+        {"Исполнитель", QStringLiteral("Artist")},
+        {"Альбом", QStringLiteral("Album")},
+        {"Длительность", QStringLiteral("Duration")},
+        {"Поиск по названию…", QStringLiteral("Search by title…")},
+        {"Папка не выбрана", QStringLiteral("No folder selected")},
+        {"Треков в библиотеке: %1", QStringLiteral("Tracks in library: %1")},
+        {"Выберите папку с музыкой", QStringLiteral("Choose music folder")},
+        {"Добавить в очередь", QStringLiteral("Add to queue")},
+        {"Добавить в плейлист…", QStringLiteral("Add to playlist…")},
+
+        // --- ControlPanel, Visualizer, VolumeDial ---
+        {"Громкость", QStringLiteral("Volume")},
+        {"Громкость: %1%", QStringLiteral("Volume: %1%")},
+        {"Повтор: выкл", QStringLiteral("Repeat: off")},
+        {"Повтор: трек", QStringLiteral("Repeat: track")},
+        {"Повтор: список", QStringLiteral("Repeat: playlist")},
+        {"Эффект: Полосы", QStringLiteral("Effect: Bars")},
+        {"Эффект: %1", QStringLiteral("Effect: %1")},
+        {"Перемешать", QStringLiteral("Shuffle")},
+        {"Полосы", QStringLiteral("Bars")},
+        {"Осциллограф", QStringLiteral("Oscilloscope")},
+
+        // --- QueuePanel ---
+        {"Очередь пуста", QStringLiteral("Queue is empty")},
+        {"Выше", QStringLiteral("Move up")},
+        {"Ниже", QStringLiteral("Move down")},
+        {"Удалить", QStringLiteral("Remove")},
+        {"Убрать из очереди", QStringLiteral("Remove from queue")},
+
+        // --- LyricsPanel и ответы LRCLIB ---
+        {"Здесь появится текст песни…", QStringLiteral("Lyrics will appear here…")},
+        {"Загрузка текста…", QStringLiteral("Loading lyrics…")},
+        {"Инструментальная композиция (без текста).",
+         QStringLiteral("Instrumental track (no lyrics).")},
+        {"Текст песни не найден.", QStringLiteral("Lyrics not found.")},
+        {"Не удалось загрузить текст песни.", QStringLiteral("Could not load lyrics.")},
+        {"Недостаточно тегов для поиска текста",
+         QStringLiteral("Not enough tags to search for lyrics")},
+        {"Текст не найден", QStringLiteral("Lyrics not found")},
+        {"Нет соединения. Текст будет загружен позже.",
+         QStringLiteral("No connection. Lyrics will be loaded later.")},
+        {"Сеть отключена. Текст будет загружен позже.",
+         QStringLiteral("Network is disabled. Lyrics will be loaded later.")},
+        {"Некорректный запрос к LRCLIB", QStringLiteral("Invalid LRCLIB request")},
+        {"Слишком много запросов к LRCLIB", QStringLiteral("Too many requests to LRCLIB")},
+        {"Сервис LRCLIB временно недоступен",
+         QStringLiteral("LRCLIB service is temporarily unavailable")},
+
+        // --- PlaylistsPanel ---
+        {"Мои плейлисты", QStringLiteral("My playlists")},
+        {"К каталогу", QStringLiteral("Back to catalog")},
+        {"Создать плейлист", QStringLiteral("Create playlist")},
+        {"Выберите плейлист и нажмите «Добавить треки…» либо используйте "
+         "ПКМ в каталоге.",
+         QStringLiteral("Select a playlist and click \"Add tracks…\", or right-click a track in the catalog.")},
+        {"Добавить треки…", QStringLiteral("Add tracks…")},
+        {"Новый плейлист", QStringLiteral("New playlist")},
+        {"Название:", QStringLiteral("Name:")},
+        {"Введите уникальное непустое название.",
+         QStringLiteral("Enter a unique non-empty name.")},
+        {"Добавить треки", QStringLiteral("Add tracks")},
+        {"Треков: %1", QStringLiteral("Tracks: %1")},
+
+        // --- RecommendationsPanel и имена подборок ---
+        {"Папки собраны по вашим локальным файлам",
+         QStringLiteral("Folders built from your local files")},
+        {"Рекомендации из API", QStringLiteral("API Recommendations")},
+        {"Обновить", QStringLiteral("Refresh")},
+        {"Нажмите «Обновить» или откройте раздел, чтобы загрузить "
+         "рекомендации из MusicBrainz.",
+         QStringLiteral("Click \"Refresh\" or open this section to load recommendations from MusicBrainz.")},
+        {"К папкам", QStringLiteral("Back to folders")},
+        {"В этой папке пока нет треков",
+         QStringLiteral("No tracks in this folder yet")},
+        {"Открыть подборку «%1»", QStringLiteral("Open \"%1\"")},
+        {"Похожее на любимое", QStringLiteral("Similar to favorites")},
+        {"Любимые жанры", QStringLiteral("Favorite genres")},
+        {"Для вечера", QStringLiteral("For the evening")},
+        {"Новое из библиотеки", QStringLiteral("New from library")},
+    };
+    return table;
+}
+
+QPointer<AppTranslator>& translatorInstance() {
+    static QPointer<AppTranslator> instance;
+    return instance;
+}
+
+QString& activeLanguageStorage() {
+    static QString activeLang = QStringLiteral("ru");
+    return activeLang;
+}
+
+}  // namespace
+
+AppTranslator::AppTranslator(QObject* parent) : QTranslator(parent) {}
+
+bool AppTranslator::isEmpty() const {
+    return false;
+}
+
+QString AppTranslator::translate(const char*, const char* sourceText,
+                                 const char*, int) const {
+    if (sourceText == nullptr) return {};
+    const QByteArray key = QByteArray::fromRawData(
+        sourceText, static_cast<int>(std::strlen(sourceText)));
+    return englishTable().value(key);
+}
+
+void AppTranslator::apply(const QString& language) {
+    const QString normalized =
+        language.compare(QStringLiteral("en"), Qt::CaseInsensitive) == 0
+            ? QStringLiteral("en")
+            : QStringLiteral("ru");
+
+    QPointer<AppTranslator>& instance = translatorInstance();
+    QString& activeLang = activeLanguageStorage();
+
+    if (normalized == QStringLiteral("en")) {
+        if (!instance) {
+            instance = new AppTranslator(QCoreApplication::instance());
+        }
+        if (activeLang != QStringLiteral("en")) {
+            QCoreApplication::installTranslator(instance);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::LanguageChange);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::LanguageChange);
+        }
+    } else if (instance && activeLang == QStringLiteral("en")) {
+        QCoreApplication::removeTranslator(instance);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LanguageChange);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LanguageChange);
+    }
+    activeLang = normalized;
+}
+
+QString AppTranslator::currentLanguage() {
+    return activeLanguageStorage();
+}
