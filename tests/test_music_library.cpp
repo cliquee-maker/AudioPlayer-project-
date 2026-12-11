@@ -133,9 +133,9 @@ void TestMusicLibrary::incrementalScanSkipsUnchangedFiles() {
     // Подменяем title прямо в кэше. Если второй скан пропустит неизменившийся
     // файл (mtime + size совпали), то прочитает именно подменённое значение.
     QSqlQuery tamper(db.handle());
-    tamper.prepare(QStringLiteral("UPDATE tracks SET title = 'Cached Title' WHERE path = ?"));
-    tamper.addBindValue(QString::fromStdString(alpha.toStdString()));
-    QVERIFY2(tamper.exec(), qPrintable(tamper.lastError().text()));
+    QVERIFY2(tamper.exec(QStringLiteral("UPDATE tracks SET title = 'Cached Title' WHERE title = 'Alpha'")),
+             qPrintable(tamper.lastError().text()));
+    QCOMPARE(tamper.numRowsAffected(), 1);
 
     library.scan(musicDir.toStdString());
     QCOMPARE(changed.count(), 2);
@@ -152,7 +152,7 @@ void TestMusicLibrary::incrementalScanSkipsUnchangedFiles() {
 
     // Меняем mtime -> скан обязан перечитать теги и вернуть fallback-имя.
     QFile alphaFile(alpha);
-    QVERIFY(alphaFile.open(QIODevice::ReadOnly));
+    QVERIFY(alphaFile.open(QIODevice::ReadWrite));
     QVERIFY(alphaFile.setFileTime(QDateTime::currentDateTime().addSecs(60),
                                   QFileDevice::FileModificationTime));
     alphaFile.close();
@@ -214,7 +214,8 @@ void TestMusicLibrary::readsTagsGenreAndCachesCover() {
     QVERIFY(QFileInfo(coverPath).isAbsolute());
     QVERIFY(QFileInfo::exists(coverPath));
     QVERIFY(QDir::cleanPath(coverPath).startsWith(
-        QDir(Database::coversDir()).absolutePath()));
+        QDir::cleanPath(QDir(Database::coversDir()).absolutePath()),
+        Qt::CaseInsensitive));
     QCOMPARE(query.value(1).toString(), QStringLiteral("Jazz"));
     QCOMPARE(query.value(2).toInt(), 3);
 

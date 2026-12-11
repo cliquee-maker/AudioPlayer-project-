@@ -43,6 +43,8 @@
 #include <tag.h>
 #include <wavfile.h>
 
+#include <system_error>
+
 namespace {
 
 Track makeTrack(const QString& title) {
@@ -667,7 +669,10 @@ void GuiTest::activatingCatalogTrackBuildsAndShufflesQueue() {
     QCOMPARE(view->model()->rowCount(), 4);
 
     const auto pathOf = [&dir](const char* name) {
-        return std::filesystem::u8path(dir.filePath(QString::fromLatin1(name)).toStdString());
+        const auto raw = std::filesystem::u8path(dir.filePath(QString::fromLatin1(name)).toStdString());
+        std::error_code ec;
+        const auto canonical = std::filesystem::weakly_canonical(raw, ec);
+        return ec ? raw : canonical;
     };
     const auto tailNames = [&queue] {
         QStringList names;
