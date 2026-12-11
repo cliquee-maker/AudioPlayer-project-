@@ -1,28 +1,50 @@
 #pragma once
 
+#include <QString>
 #include <QWidget>
 
+class LibraryModel;
 class PlaylistStore;
 class QHBoxLayout;
 class QLabel;
+class QPushButton;
+class QStackedWidget;
+class QTableView;
 class QTextEdit;
 
-// Область «Рекомендации»: карточки рекомендательных плейлистов из хранилища
-// и текстовые рекомендации из API. Наполнение папок выполняет отдельный
-// алгоритм — панель только показывает реальное содержимое.
+// Область «Рекомендации»: обзор карточек рекомендательных папок + API-блок
+// и страница выбранной папки со списком треков в стиле каталога.
 class RecommendationsPanel : public QWidget {
     Q_OBJECT
 public:
     explicit RecommendationsPanel(PlaylistStore& store, QWidget* parent = nullptr);
 
+    void setApiText(const QString& text);
+
 signals:
     void backRequested();
+    void playRequested(const QString& name);
+    void trackPlayRequested(const QString& name, int trackIndex);
+    void trackQueueRequested(const QString& name, int trackIndex);
+    void apiRefreshRequested();
 
 private:
     void refresh();
+    void openFolder(const QString& name);
+    void showOverview();
+    void refreshTracks();
 
     PlaylistStore& store_;
-    QLabel* statusLabel_;
-    QTextEdit* apiText_;
+    QString openedName_;
+    QStackedWidget* pages_;
+    QWidget* overviewPage_;
+    QWidget* folderPage_;
     QHBoxLayout* cards_;
+    QTextEdit* apiText_;
+    QLabel* folderTitle_;
+    QLabel* folderCount_;
+    QPushButton* playButton_;
+    LibraryModel* model_;
+    QTableView* view_;
+    QLabel* emptyLabel_;
 };

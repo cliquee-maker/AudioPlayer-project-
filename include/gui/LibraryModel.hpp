@@ -1,18 +1,24 @@
 #pragma once
 
+#include "library/Track.hpp"
+
 #include <QAbstractTableModel>
 #include <QHash>
 #include <QIcon>
 
+#include <vector>
+
 class MusicLibrary;
-struct Track;
 
 class LibraryModel : public QAbstractTableModel {
     Q_OBJECT
 public:
     enum Role { TrackNumberRole = Qt::UserRole + 1 };
 
+    explicit LibraryModel(QObject* parent = nullptr);
     explicit LibraryModel(MusicLibrary& library, QObject* parent = nullptr);
+
+    void setTracks(std::vector<Track> tracks);
 
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     int columnCount(const QModelIndex& parent = QModelIndex()) const override;
@@ -21,8 +27,10 @@ public:
                         int role = Qt::DisplayRole) const override;
 
 private:
+    const std::vector<Track>& tracks() const;
     QIcon iconFor(const Track& track) const;
 
-    MusicLibrary& library_;
+    MusicLibrary* library_ = nullptr;
+    std::vector<Track> ownedTracks_;
     mutable QHash<QString, QIcon> iconCache_;
 };
