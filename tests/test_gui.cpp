@@ -1,4 +1,8 @@
+#include "api/ApiCache.hpp"
+#include "api/HttpClient.hpp"
+#include "api/MusicBrainzClient.hpp"
 #include "audio/AudioEngine.hpp"
+#include "db/Database.hpp"
 #include "gui/ControlPanel.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/MainWindow.hpp"
@@ -8,13 +12,20 @@
 #include "library/MusicLibrary.hpp"
 #include "library/Playlist.hpp"
 #include "library/PlaylistStore.hpp"
+#include "lyrics/LyricsService.hpp"
 #include "stats/ListeningStats.hpp"
+#include "stats/StatsDatabase.hpp"
 
 #include <QAction>
 #include <QApplication>
+#include <QBuffer>
 #include <QContextMenuEvent>
+#include <QDataStream>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QIcon>
+#include <QImage>
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
@@ -24,9 +35,13 @@
 #include <QStandardPaths>
 #include <QTableView>
 #include <QTemporaryDir>
+#include <QTextEdit>
 #include <QTimer>
 #include <QToolButton>
 #include <QtTest>
+
+#include <tag.h>
+#include <wavfile.h>
 
 namespace {
 
@@ -121,6 +136,56 @@ bool chooseMenuItem(QWidget* viewport, const QPoint& pos, const QString& text) {
     return clicked;
 }
 
+class FakeApiHttpClient : public IHttpClient {
+public:
+    void get(const QUrl& url, const QHash<QString, QString>&,
+             std::function<void(const HttpResult&)> done) override {
+        HttpResult result;
+        result.status = 200;
+        const QString path = url.path();
+        if (path.contains(QStringLiteral("/release-group"))) {
+            result.body = QByteArrayLiteral(
+                R"({"release-groups":[)"
+                R"({"id":"rg1","title":"Dummy","primary-type":"Album","first-release-date":"1994-08-22"},)"
+                R"({"id":"rg2","title":"Third","primary-type":"Album","first-release-date":"2008-04-28"}]})");
+        } else if (path.contains(QStringLiteral("/artist/")) &&
+                   !path.endsWith(QStringLiteral("/artist/"))) {
+            result.body = QByteArrayLiteral(
+                R"({"id":"mbid-1","name":"Portishead","genres":[{"name":"trip hop","count":10}]})");
+        } else {
+            result.body = QByteArrayLiteral(
+                R"({"artists":[{"id":"mbid-1","name":"Portishead","score":100,"type":"Group","country":"GB"}]})");
+        }
+        QTimer::singleShot(0, [done = std::move(done), result]() { done(result); });
+    }
+    void cancel() override {}
+};
+
+bool writeTaggedWav(const QString& filePath, const char* title,
+                    const char* artist, const char* album) {
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) return false;
+    const quint32 dataSize = 1600;
+    QDataStream out(&file);
+    out.setByteOrder(QDataStream::LittleEndian);
+    out.writeRawData("RIFF", 4);
+    out << quint32(36 + dataSize);
+    out.writeRawData("WAVEfmt ", 8);
+    out << quint32(16) << quint16(1) << quint16(1)
+        << quint32(8000) << quint32(16000) << quint16(2) << quint16(16);
+    out.writeRawData("data", 4);
+    out << dataSize;
+    file.write(QByteArray(static_cast<int>(dataSize), '\0'));
+    file.close();
+
+    TagLib::RIFF::WAV::File wav(filePath.toUtf8().constData());
+    if (!wav.isValid() || wav.tag() == nullptr) return false;
+    wav.tag()->setTitle(title);
+    wav.tag()->setArtist(artist);
+    wav.tag()->setAlbum(album);
+    return wav.save();
+}
+
 }  // namespace
 
 class GuiTest : public QObject {
@@ -132,6 +197,7 @@ private slots:
     void singleTrackDoesNotWrap();
     void playlistsPanelPlaysSelected();
     void recommendationCardsShowRealCounts();
+    void recommendationTrackActivationPlaysFromSelected();
     void libraryContextMenuActions();
     void playlistPanelAddsFilesAndQueuesTrack();
     void mainWindowDoesNotRestoreLibraryAsQueue();
@@ -140,6 +206,8 @@ private slots:
     void shufflePrevReturnsPreviouslyPlayedTracks();
     void shuffleNextFollowsVisibleQueueOrder();
     void shuffleAutoAdvanceStopsAtEnd();
+    void lyricsServiceUpdatesLyricsPanel();
+    void musicBrainzUpdatesRecommendationsApiText();
 };
 
 // Библиотека и MainWindow читают QSettings: в тестовом режиме они не должны
@@ -267,6 +335,9 @@ void GuiTest::recommendationCardsShowRealCounts() {
     PlaylistStore store;
     store.ensureRecommended();
     RecommendationsPanel panel(store);
+    panel.resize(900, 600);
+    panel.show();
+    QTest::qWait(20);
 
     const auto cards =
         panel.findChildren<QToolButton*>(QStringLiteral("recommendationCard"));
@@ -279,21 +350,142 @@ void GuiTest::recommendationCardsShowRealCounts() {
         QVERIFY(!card->text().contains(QStringLiteral("24 трека")));
     }
 
-    QVERIFY(store.addTrack(QStringLiteral("Для вечера"), makeTrack(QStringLiteral("x"))));
+    Track first = makeTrack(QStringLiteral("x"));
+    QImage img(16, 16, QImage::Format_RGB32);
+    img.fill(Qt::red);
+    QBuffer buffer(&first.coverData);
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(img.save(&buffer, "PNG"));
+
+    QVERIFY(store.addTrack(QStringLiteral("Для вечера"), first));
+    QVERIFY(store.addTrack(QStringLiteral("Для вечера"), makeTrack(QStringLiteral("y"))));
 
     const auto updated =
         panel.findChildren<QToolButton*>(QStringLiteral("recommendationCard"));
     QCOMPARE(updated.size(), 4);
-    int withOneTrack = 0;
+    int withTwoTracks = 0;
+    QToolButton* eveningCard = nullptr;
+    QToolButton* emptyCard = nullptr;
     for (QToolButton* card : updated) {
-        if (card->text().contains(QStringLiteral("Треков: 1"))) {
-            ++withOneTrack;
+        if (card->text().contains(QStringLiteral("Треков: 2"))) {
+            ++withTwoTracks;
             QVERIFY(card->text().contains(QStringLiteral("Для вечера")));
+            eveningCard = card;
         } else {
             QVERIFY(card->text().contains(QStringLiteral("Треков: 0")));
+            if (emptyCard == nullptr) emptyCard = card;
         }
     }
-    QCOMPARE(withOneTrack, 1);
+    QCOMPARE(withTwoTracks, 1);
+    QVERIFY(eveningCard != nullptr);
+    QVERIFY(emptyCard != nullptr);
+
+    auto* view = panel.findChild<QTableView*>(QStringLiteral("recommendationTracksView"));
+    auto* folderTitle =
+        panel.findChild<QLabel*>(QStringLiteral("recommendationFolderTitle"));
+    auto* emptyLabel = panel.findChild<QLabel*>(QStringLiteral("recommendationEmptyLabel"));
+    auto* playButton = panel.findChild<QPushButton*>(QStringLiteral("playRecommendationButton"));
+    auto* backToFolders =
+        panel.findChild<QPushButton*>(QStringLiteral("recommendationBackToFoldersButton"));
+    QVERIFY(view != nullptr);
+    QVERIFY(folderTitle != nullptr);
+    QVERIFY(emptyLabel != nullptr);
+    QVERIFY(playButton != nullptr);
+    QVERIFY(backToFolders != nullptr);
+    QVERIFY(!view->isVisible());
+
+    // Клик по карточке открывает страницу папки как в каталоге, не заменяя очередь сразу.
+    QSignalSpy playRequested(&panel, &RecommendationsPanel::playRequested);
+    eveningCard->click();
+    QCOMPARE(playRequested.count(), 0);
+    QCOMPARE(folderTitle->text(), QStringLiteral("Для вечера"));
+    QCOMPARE(view->model()->rowCount(), 2);
+    QCOMPARE(view->model()->index(0, 1).data(Qt::DisplayRole).toString(), QStringLiteral("x"));
+    QCOMPARE(view->model()->index(1, 1).data(Qt::DisplayRole).toString(), QStringLiteral("y"));
+    QCOMPARE(view->model()->index(0, 2).data(Qt::DisplayRole).toString(), QStringLiteral("Artist"));
+    QVERIFY(!view->model()->index(0, 1).data(Qt::DecorationRole).value<QIcon>().isNull());
+    QVERIFY(!view->model()->index(1, 1).data(Qt::DecorationRole).value<QIcon>().isNull());
+    QVERIFY(view->isVisible());
+    QVERIFY(!emptyLabel->isVisible());
+    QVERIFY(playButton->isEnabled());
+
+    playButton->click();
+    QCOMPARE(playRequested.count(), 1);
+    QCOMPARE(playRequested.at(0).at(0).toString(), QStringLiteral("Для вечера"));
+
+    QSignalSpy trackPlayRequested(&panel, &RecommendationsPanel::trackPlayRequested);
+    QVERIFY(activateCatalogRow(view, QStringLiteral("y")));
+    QCOMPARE(trackPlayRequested.count(), 1);
+    QCOMPARE(trackPlayRequested.at(0).at(0).toString(), QStringLiteral("Для вечера"));
+    QCOMPARE(trackPlayRequested.at(0).at(1).toInt(), 1);
+
+    QSignalSpy trackQueueRequested(&panel, &RecommendationsPanel::trackQueueRequested);
+    const QPoint firstPos = view->visualRect(view->model()->index(0, 1)).center();
+    QVERIFY(chooseMenuItem(view->viewport(), firstPos, QStringLiteral("Добавить в очередь")));
+    QCOMPARE(trackQueueRequested.count(), 1);
+    QCOMPARE(trackQueueRequested.at(0).at(0).toString(), QStringLiteral("Для вечера"));
+    QCOMPARE(trackQueueRequested.at(0).at(1).toInt(), 0);
+
+    backToFolders->click();
+    QVERIFY(!view->isVisible());
+    QVERIFY(eveningCard->isVisible());
+
+    emptyCard->click();
+    QCOMPARE(view->model()->rowCount(), 0);
+    QVERIFY(!view->isVisible());
+    QVERIFY(emptyLabel->isVisible());
+    QVERIFY(!playButton->isEnabled());
+}
+
+void GuiTest::recommendationTrackActivationPlaysFromSelected() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString rec0 = writeAudioFile(dir, QStringLiteral("rec-0.mp3"));
+    const QString rec1 = writeAudioFile(dir, QStringLiteral("rec-1.mp3"));
+    const QString rec2 = writeAudioFile(dir, QStringLiteral("rec-2.mp3"));
+    QVERIFY(!rec0.isEmpty());
+    QVERIFY(!rec1.isEmpty());
+    QVERIFY(!rec2.isEmpty());
+
+    MusicLibrary library;
+    Playlist queue;
+    PlaylistStore store;
+    store.ensureRecommended();
+    QVERIFY(store.addTrack(QStringLiteral("Для вечера"), makeTrackFromFile(rec0)));
+    QVERIFY(store.addTrack(QStringLiteral("Для вечера"), makeTrackFromFile(rec1)));
+    QVERIFY(store.addTrack(QStringLiteral("Для вечера"), makeTrackFromFile(rec2)));
+
+    AudioEngine engine;
+    ListeningStats stats;
+    MainWindow window(engine, library, queue, store, stats);
+    window.resize(900, 600);
+    window.show();
+    QTest::qWait(20);
+
+    RecommendationsPanel* panel = window.findChild<RecommendationsPanel*>();
+    QVERIFY(panel != nullptr);
+
+    QToolButton* eveningCard = nullptr;
+    for (QToolButton* card :
+         panel->findChildren<QToolButton*>(QStringLiteral("recommendationCard"))) {
+        if (card->property("folderName").toString() == QStringLiteral("Для вечера")) {
+            eveningCard = card;
+            break;
+        }
+    }
+    QVERIFY(eveningCard != nullptr);
+    eveningCard->click();
+
+    auto* view = panel->findChild<QTableView*>(QStringLiteral("recommendationTracksView"));
+    QVERIFY(view != nullptr);
+    QCOMPARE(view->model()->rowCount(), 3);
+
+    QVERIFY(activateCatalogRow(view, QStringLiteral("rec-1")));
+
+    QCOMPARE(queue.size(), 2);
+    QCOMPARE(queue.currentIndex(), 0);
+    QVERIFY(queue.at(0).path == std::filesystem::u8path(rec1.toStdString()));
+    QVERIFY(queue.at(1).path == std::filesystem::u8path(rec2.toStdString()));
 }
 
 void GuiTest::libraryContextMenuActions() {
@@ -581,6 +773,83 @@ void GuiTest::shuffleAutoAdvanceStopsAtEnd() {
     playlist.setRepeat(Playlist::Repeat::Playlist);
     QVERIFY(QMetaObject::invokeMethod(&engine, "mediaFinished", Qt::DirectConnection));
     QCOMPARE(playlist.currentIndex(), 0);
+}
+
+void GuiTest::lyricsServiceUpdatesLyricsPanel() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString file = writeAudioFile(dir, QStringLiteral("roads.mp3"));
+    QVERIFY(!file.isEmpty());
+
+    LyricsService lyrics(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    lyrics.client().setHttpHandler([](const QUrl&, int, auto done) {
+        HttpReply reply;
+        reply.status = 200;
+        reply.body = QByteArrayLiteral(R"({"id":7,"plainLyrics":"Line 1\nLine 2"})");
+        QTimer::singleShot(0, [done = std::move(done), reply]() { done(reply); });
+    });
+
+    MusicLibrary library;
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    MainWindow window(engine, library, queue, store, stats, &lyrics, nullptr);
+
+    auto* lyricsEdit = window.findChild<QTextEdit*>(QStringLiteral("lyricsTextEdit"));
+    QVERIFY(lyricsEdit != nullptr);
+
+    Track track = makeTrackFromFile(file);
+    track.title = QStringLiteral("Roads");
+    track.artist = QStringLiteral("Portishead");
+    track.durationMs = 180'000;
+    queue.add(track);
+    queue.setCurrentIndex(0);
+
+    QTRY_COMPARE(lyricsEdit->toPlainText(), QStringLiteral("Line 1\nLine 2"));
+
+    queue.clear();
+    QCOMPARE(lyricsEdit->toPlainText(), QString());
+}
+
+void GuiTest::musicBrainzUpdatesRecommendationsApiText() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString musicDir = dir.filePath(QStringLiteral("music"));
+    QVERIFY(QDir().mkpath(musicDir));
+    const QString wavPath = musicDir + QStringLiteral("/roads.wav");
+    QVERIFY(writeTaggedWav(wavPath, "Roads", "Portishead", "Dummy"));
+
+    Database db(QStringLiteral("gui-mb-test-db"));
+    QVERIFY(db.open(dir.filePath(QStringLiteral("library.db"))));
+    QVERIFY(db.migrate());
+
+    MusicLibrary library(db);
+    library.scan(pathFromDb(musicDir));
+    QCOMPARE(static_cast<int>(library.tracks().size()), 1);
+
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    ApiCache cache(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    FakeApiHttpClient http;
+    MusicBrainzClient musicBrainz(&http, nullptr, &cache);
+
+    MainWindow window(engine, library, queue, store, stats, nullptr, &musicBrainz);
+
+    auto* refreshApi = window.findChild<QPushButton*>(QStringLiteral("refreshApiButton"));
+    auto* apiText = window.findChild<QTextEdit*>(QStringLiteral("recommendationsApiText"));
+    QVERIFY(refreshApi != nullptr);
+    QVERIFY(apiText != nullptr);
+
+    refreshApi->click();
+
+    QTRY_VERIFY(apiText->toPlainText().contains(QStringLiteral("Third")));
+    const QString text = apiText->toPlainText();
+    QVERIFY(text.contains(QStringLiteral("Portishead")));
+    QVERIFY(text.contains(QStringLiteral("trip hop")));
+    QVERIFY(!text.contains(QStringLiteral("Dummy")));
 }
 
 QTEST_MAIN(GuiTest)

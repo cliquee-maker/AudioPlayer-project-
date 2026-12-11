@@ -1,5 +1,6 @@
 #include "gui/MainWindow.hpp"
 
+#include "api/MusicBrainzClient.hpp"
 #include "audio/AudioEngine.hpp"
 #include "gui/ControlPanel.hpp"
 #include "gui/LibraryPanel.hpp"
@@ -13,6 +14,8 @@
 #include "library/Playlist.hpp"
 #include "library/PlaylistStore.hpp"
 #include "library/Track.hpp"
+#include "lyrics/LyricsService.hpp"
+#include "lyrics/LyricsTypes.hpp"
 #include "stats/ListeningStats.hpp"
 
 #include <QAction>
@@ -26,6 +29,8 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPointer>
+#include <QSet>
 #include <QSettings>
 #include <QSpacerItem>
 #include <QStackedWidget>
@@ -34,16 +39,21 @@
 #include <QTabWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <vector>
 
 MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& playlist,
-                       PlaylistStore& store, ListeningStats& stats, QWidget* parent)
+                       PlaylistStore& store, ListeningStats& stats,
+                       LyricsService* lyrics, MusicBrainzClient* musicBrainz,
+                       QWidget* parent)
     : QMainWindow(parent),
       engine_(engine),
       library_(library),
       playlist_(playlist),
       store_(store),
       stats_(stats),
+      lyrics_(lyrics),
+      musicBrainz_(musicBrainz),
       visualSource_(engine) {
     auto* central = new QWidget(this);
     auto* layout = new QVBoxLayout(central);
@@ -58,7 +68,8 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
     // «Рекомендации» — вторая страница того же участка: каталог песен
     // скрывается, вместо него показываются папки и текст из API.
     auto* libraryPanel = new LibraryPanel(library_, central);
-    auto* recommendationsPanel = new RecommendationsPanel(store_, central);
+    recommendationsPanel_ = new RecommendationsPanel(store_, central);
+    auto* recommendationsPanel = recommendationsPanel_;
     auto* playlistsPanel = new PlaylistsPanel(store_, central);
     auto* contentStack = new QStackedWidget(central);
     contentStack->addWidget(libraryPanel);
@@ -176,10 +187,13 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
     recommendationsAction->setCheckable(true);
     recommendationsAction->setShortcut(QKeySequence(QStringLiteral("Ctrl+R")));
     connect(recommendationsAction, &QAction::toggled, this,
-            [contentStack, libraryPanel, recommendationsPanel](bool show) {
+            [this, contentStack, libraryPanel, recommendationsPanel](bool show) {
                 contentStack->setCurrentWidget(show ? static_cast<QWidget*>(recommendationsPanel)
                                                     : static_cast<QWidget*>(libraryPanel));
+                if (show && !apiLoaded_) refreshApiRecommendations();
             });
+    connect(recommendationsPanel_, &RecommendationsPanel::apiRefreshRequested, this,
+            [this] { refreshApiRecommendations(); });
     const auto showLibrary = [contentStack, libraryPanel, recommendationsAction] {
         recommendationsAction->setChecked(false);  // toggled() тоже возвращает каталог
         contentStack->setCurrentWidget(libraryPanel);
@@ -386,20 +400,29 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
         engine_.play();
     });
 
-    connect(playlistsPanel, &PlaylistsPanel::playRequested, this, [this](const QString& name) {
+    // Очередь — тот же Playlist, что видят ControlPanel и TrackInfoPanel,
+    // поэтому ссылку не подменяем, а заменяем её содержимое целиком.
+    const auto playPlaylist = [this](const QString& name, int startIndex) {
         const PlaylistStore::Entry* entry = store_.find(name);
-        if (entry == nullptr) return;
-        // Очередь — тот же Playlist, что видят ControlPanel и TrackInfoPanel,
-        // поэтому ссылку не подменяем, а заменяем её содержимое целиком.
+        if (entry == nullptr || startIndex < 0 ||
+            startIndex >= entry->playlist->size()) {
+            return;
+        }
         std::vector<Track> tracks;
-        tracks.reserve(static_cast<std::size_t>(entry->playlist->size()));
-        for (int i = 0; i < entry->playlist->size(); ++i) {
+        tracks.reserve(static_cast<std::size_t>(entry->playlist->size() - startIndex));
+        for (int i = startIndex; i < entry->playlist->size(); ++i) {
             tracks.push_back(entry->playlist->at(i));
         }
         engine_.stop();
         playlist_.replaceTracks(tracks);
         if (playlist_.size() > 0) engine_.play();
-    });
+    };
+    connect(playlistsPanel, &PlaylistsPanel::playRequested, this,
+            [playPlaylist](const QString& name) { playPlaylist(name, 0); });
+    connect(recommendationsPanel, &RecommendationsPanel::playRequested, this,
+            [playPlaylist](const QString& name) { playPlaylist(name, 0); });
+    connect(recommendationsPanel, &RecommendationsPanel::trackPlayRequested, this,
+            playPlaylist);
 
     connect(libraryPanel, &LibraryPanel::trackPlaylistRequested, this, [this](int sourceRow) {
         const auto& tracks = library_.tracks();
@@ -435,15 +458,16 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
                 appendToQueue(tracks[static_cast<std::size_t>(sourceRow)]);
             });
 
-    connect(playlistsPanel, &PlaylistsPanel::trackQueueRequested, this,
-            [this, appendToQueue](const QString& name, int trackIndex) {
-                const PlaylistStore::Entry* entry = store_.find(name);
-                if (entry == nullptr || trackIndex < 0 ||
-                    trackIndex >= entry->playlist->size()) {
-                    return;
-                }
-                appendToQueue(entry->playlist->at(trackIndex));
-            });
+    const auto queuePlaylistTrack = [this, appendToQueue](const QString& name, int trackIndex) {
+        const PlaylistStore::Entry* entry = store_.find(name);
+        if (entry == nullptr || trackIndex < 0 || trackIndex >= entry->playlist->size()) {
+            return;
+        }
+        appendToQueue(entry->playlist->at(trackIndex));
+    };
+    connect(playlistsPanel, &PlaylistsPanel::trackQueueRequested, this, queuePlaylistTrack);
+    connect(recommendationsPanel, &RecommendationsPanel::trackQueueRequested, this,
+            queuePlaylistTrack);
 
     connect(control_, &ControlPanel::nextEffectRequested, visualizer_,
             &Visualizer::cycleMode);
@@ -465,6 +489,149 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
 
     openTrack(playlist_.currentIndex());
 
+    if (lyrics_ != nullptr) {
+        connect(lyrics_, &LyricsService::lyricsLoading, lyricsPanel,
+                [lyricsPanel](const std::filesystem::path&) { lyricsPanel->showLoading(); });
+        connect(lyrics_, &LyricsService::lyricsReady, lyricsPanel,
+                [lyricsPanel](const std::filesystem::path&, const LyricsResult& result) {
+                    lyricsPanel->showLyrics(result);
+                });
+        connect(&playlist_, &Playlist::currentChanged, this, [this, lyricsPanel](int index) {
+            if (index >= 0 && index < playlist_.size()) {
+                lyrics_->request(playlist_.at(index));
+            } else {
+                lyrics_->cancel();
+                lyricsPanel->clear();
+            }
+        });
+        if (const Track* current = playlist_.current()) lyrics_->request(*current);
+    }
+
     setWindowTitle(QStringLiteral("LOCAL AUDIO PLAYER"));
     resize(760, 560);
+}
+
+void MainWindow::refreshApiRecommendations() {
+    if (musicBrainz_ == nullptr || recommendationsPanel_ == nullptr) return;
+
+    QString seedArtist;
+    auto top30 = stats_.topArtists(ListeningStats::Period::Last30Days, 1);
+    if (!top30.isEmpty()) seedArtist = top30.first().artist.trimmed();
+    if (seedArtist.isEmpty()) {
+        auto topAll = stats_.topArtists(ListeningStats::Period::AllTime, 1);
+        if (!topAll.isEmpty()) seedArtist = topAll.first().artist.trimmed();
+    }
+    if (seedArtist.isEmpty()) {
+        for (const Track& track : library_.tracks()) {
+            const QString artist = track.artist.trimmed();
+            if (!artist.isEmpty()) {
+                seedArtist = artist;
+                break;
+            }
+        }
+    }
+    if (seedArtist.isEmpty()) {
+        recommendationsPanel_->setApiText(
+            tr("Добавьте треки с тегом исполнителя, чтобы загрузить "
+               "рекомендации из MusicBrainz."));
+        return;
+    }
+
+    apiLoaded_ = true;
+    recommendationsPanel_->setApiText(
+        tr("Загрузка данных MusicBrainz для «%1»…").arg(seedArtist));
+
+    QPointer<MainWindow> self(this);
+    musicBrainz_->searchArtist(
+        seedArtist,
+        [self, seedArtist](const QList<MbArtistMatch>& matches, const QString& error) {
+            if (!self) return;
+            if (!error.isEmpty()) {
+                self->recommendationsPanel_->setApiText(
+                    tr("Ошибка MusicBrainz для «%1»: %2").arg(seedArtist, error));
+                return;
+            }
+            if (matches.isEmpty()) {
+                self->recommendationsPanel_->setApiText(
+                    tr("Исполнитель «%1» не найден в MusicBrainz.").arg(seedArtist));
+                return;
+            }
+            const MbArtistMatch top = matches.first();
+            self->musicBrainz_->artistInfo(
+                top.mbid, [self, top](const MbArtistInfo& info) {
+                    if (!self) return;
+                    const QStringList tags = info.effectiveTags();
+                    self->musicBrainz_->releaseGroups(
+                        top.mbid,
+                        [self, top, tags](const QList<MbReleaseGroup>& groups,
+                                          const QString& releaseError) {
+                            if (!self) return;
+
+                            QSet<QString> ownedAlbums;
+                            for (const Track& track : self->library_.tracks()) {
+                                if (track.artist.trimmed().compare(
+                                        top.name, Qt::CaseInsensitive) == 0 &&
+                                    !track.album.trimmed().isEmpty()) {
+                                    ownedAlbums.insert(track.album.trimmed().toLower());
+                                }
+                            }
+
+                            QList<MbReleaseGroup> candidates;
+                            for (const MbReleaseGroup& group : groups) {
+                                if (group.primaryType == QStringLiteral("Album") ||
+                                    group.primaryType == QStringLiteral("EP")) {
+                                    candidates.append(group);
+                                }
+                            }
+                            if (candidates.isEmpty()) candidates = groups;
+
+                            QList<MbReleaseGroup> missing;
+                            for (const MbReleaseGroup& group : candidates) {
+                                if (!ownedAlbums.contains(
+                                        group.title.trimmed().toLower())) {
+                                    missing.append(group);
+                                }
+                            }
+                            std::sort(missing.begin(), missing.end(),
+                                      [](const MbReleaseGroup& a,
+                                         const MbReleaseGroup& b) {
+                                          return a.firstReleaseDate > b.firstReleaseDate;
+                                      });
+
+                            QStringList lines;
+                            QString heading = top.name;
+                            if (!top.country.isEmpty()) {
+                                heading += QStringLiteral(" (%1)").arg(top.country);
+                            }
+                            lines << tr("Исполнитель (MusicBrainz): %1").arg(heading);
+                            if (!tags.isEmpty()) {
+                                lines << tr("Жанры: %1")
+                                             .arg(tags.mid(0, 6).join(QStringLiteral(", ")));
+                            }
+                            lines << QString();
+                            if (!releaseError.isEmpty()) {
+                                lines << tr("Не удалось получить список релизов: %1")
+                                             .arg(releaseError);
+                            } else if (missing.isEmpty()) {
+                                lines << tr("Все найденные релизы уже есть в вашей библиотеке.");
+                            } else {
+                                lines << tr("Релизы, которых нет в библиотеке:");
+                                const int count = std::min(10, static_cast<int>(missing.size()));
+                                for (int i = 0; i < count; ++i) {
+                                    const MbReleaseGroup& g = missing.at(i);
+                                    const QString date = g.firstReleaseDate.isEmpty()
+                                        ? tr("дата неизвестна")
+                                        : g.firstReleaseDate;
+                                    const QString type = g.primaryType.isEmpty()
+                                        ? QString()
+                                        : QStringLiteral(" [%1]").arg(g.primaryType);
+                                    lines << QStringLiteral("• %1 (%2)%3")
+                                                 .arg(g.title, date, type);
+                                }
+                            }
+                            self->recommendationsPanel_->setApiText(
+                                lines.join(QLatin1Char('\n')));
+                        });
+                });
+        });
 }

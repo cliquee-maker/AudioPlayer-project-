@@ -2,13 +2,18 @@
 
 #include <QWidget>
 
+struct LyricsResult;
 class QTextEdit;
 
-// Левая верхняя область: место под текст песни (lyrics).
+// Правая область: текст текущей песни (LRCLIB).
 class LyricsPanel : public QWidget {
     Q_OBJECT
 public:
     explicit LyricsPanel(QWidget* parent = nullptr);
+
+    void showLoading();
+    void showLyrics(const LyricsResult& result);
+    void clear();
 
 signals:
     void collapseRequested();
