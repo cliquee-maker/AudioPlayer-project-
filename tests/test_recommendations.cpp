@@ -1,5 +1,7 @@
 #include "db/Database.hpp"
 #include "library/MusicLibrary.hpp"
+#include "library/Playlist.hpp"
+#include "library/PlaylistStore.hpp"
 #include "library/Track.hpp"
 #include "recommend/RecommendationEngine.hpp"
 #include "recommend/RecommendationService.hpp"
@@ -68,6 +70,18 @@ qint64 nowMs() {
     return QDateTime::currentMSecsSinceEpoch();
 }
 
+RecommendationShelf makeShelf(const QString& id, const QList<const Track*>& tracks) {
+    RecommendationShelf shelf;
+    shelf.id = id;
+    for (const Track* track : tracks) {
+        RecommendationItem item;
+        item.track = *track;
+        item.score = 1.0;
+        shelf.items.append(item);
+    }
+    return shelf;
+}
+
 }  // namespace
 
 class TestRecommendations : public QObject {
@@ -83,7 +97,9 @@ private slots:
     void diversificationLimitsArtist();
     void deterministicOrder();
     void genresShelfUsesTopTags();
-    void serviceDebouncesStatsChanges();
+    void serviceRefreshesOnScheduleOnly();
+    void applyRecommendationsFillsFolders();
+    void applyRecommendationsKeepsUserPlaylists();
 };
 
 void TestRecommendations::initTestCase() {
@@ -295,13 +311,13 @@ void TestRecommendations::genresShelfUsesTopTags() {
     QVERIFY(!containsPath(*genres, pathFromDb(rock)));
 }
 
-void TestRecommendations::serviceDebouncesStatsChanges() {
+void TestRecommendations::serviceRefreshesOnScheduleOnly() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 
     const QString musicDir = dir.filePath(QStringLiteral("music"));
     QVERIFY(QDir().mkpath(musicDir));
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         const QString file = createFile(dir, QStringLiteral("music/track%1.mp3").arg(i));
         QVERIFY(!file.isEmpty());
     }
@@ -313,26 +329,88 @@ void TestRecommendations::serviceDebouncesStatsChanges() {
 
     MusicLibrary library(db);
     library.scan(pathFromDb(musicDir));
-    QCOMPARE(library.tracks().size(), std::size_t(3));
+    QCOMPARE(library.tracks().size(), std::size_t(4));
 
     ListeningStats stats(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
     QVERIFY2(stats.isReady(), qPrintable(stats.lastError()));
 
     RecommendationService service(library, stats);
-    service.setDebounceInterval(20);
+    QCOMPARE(service.refreshInterval(), RecommendationService::kDefaultRefreshIntervalMs);
+    service.setRefreshInterval(80);
 
     QSignalSpy spy(&service, &RecommendationService::shelvesChanged);
     service.refresh();
     QCOMPARE(spy.count(), 1);
     QVERIFY(!service.shelves().isEmpty());
 
-    // Два события подряд должны дать один дебаунснутый пересчёт.
+    // Прослушивания и смена текущего трека не пересобирают полки в реальном времени.
     stats.recordPlay(library.tracks().at(0), 1000, nowMs());
     stats.recordPlay(library.tracks().at(1), 1000, nowMs());
-    QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 2, 2000);
+    service.setCurrentTrack(library.tracks().at(2).path);
+    QTest::qWait(30);
+    QCOMPARE(spy.count(), 1);
 
-    QTest::qWait(60);
-    QCOMPARE(spy.count(), 2);
+    // Полки обновляются только по истечении заданного интервала.
+    QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 2, 1000);
+
+    // Та же связка, что в main(): полки сервиса попадают в папки store.
+    PlaylistStore store;
+    store.ensureRecommended();
+    QObject::connect(&service, &RecommendationService::shelvesChanged, &store,
+                     [&service, &store] {
+                         store.applyRecommendations(service.shelves());
+                     });
+    service.refresh();
+    // Набор полок зависит от истории (у нового пользователя только «new»),
+    // поэтому проверяем, что хоть одна рекомендательная папка наполнилась.
+    int recommended = 0;
+    for (const PlaylistStore::Entry& entry : store.playlists()) {
+        if (entry.kind == PlaylistStore::Kind::Recommendation) {
+            recommended += entry.playlist->size();
+        }
+    }
+    QVERIFY(recommended > 0);
+}
+
+void TestRecommendations::applyRecommendationsFillsFolders() {
+    PlaylistStore store;
+    store.ensureRecommended();
+    QCOMPARE(store.playlists().size(), std::size_t(4));
+
+    const Track first = makeTrack(QStringLiteral("/music/a.mp3"), QStringLiteral("A"));
+    const Track second = makeTrack(QStringLiteral("/music/b.mp3"), QStringLiteral("B"));
+    const QList<RecommendationShelf> shelves = {
+        makeShelf(QStringLiteral("similar"), {&first, &second}),
+        makeShelf(QStringLiteral("evening"), {&first}),
+    };
+    store.applyRecommendations(shelves);
+
+    QCOMPARE(store.find(QStringLiteral("Похожее на любимое"))->playlist->size(), 2);
+    QCOMPARE(store.find(QStringLiteral("Для вечера"))->playlist->size(), 1);
+    QCOMPARE(store.find(QStringLiteral("Любимые жанры"))->playlist->size(), 0);
+
+    // Повторный вызов заменяет содержимое, а не добавляет поверх.
+    store.applyRecommendations({shelves.at(0)});
+    QCOMPARE(store.find(QStringLiteral("Похожее на любимое"))->playlist->size(), 2);
+    // Полка, которой больше нет, очищает папку.
+    QCOMPARE(store.find(QStringLiteral("Для вечера"))->playlist->size(), 0);
+}
+
+void TestRecommendations::applyRecommendationsKeepsUserPlaylists() {
+    PlaylistStore store;
+    QVERIFY(store.create(QStringLiteral("Любимые жанры")));
+    store.ensureRecommended();
+
+    const Track track = makeTrack(QStringLiteral("/music/c.mp3"), QStringLiteral("C"));
+    const QList<RecommendationShelf> shelves = {
+        makeShelf(QStringLiteral("genres"), {&track}),
+    };
+    store.applyRecommendations(shelves);
+
+    const PlaylistStore::Entry* genres = store.find(QStringLiteral("Любимые жанры"));
+    QVERIFY(genres != nullptr);
+    QVERIFY(genres->kind == PlaylistStore::Kind::User);
+    QCOMPARE(genres->playlist->size(), 0);
 }
 
 QTEST_GUILESS_MAIN(TestRecommendations)

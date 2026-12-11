@@ -8,6 +8,7 @@
 // ============================================================================
 
 #include "library/Track.hpp"
+#include "recommend/RecommendationTypes.hpp"
 
 #include <QObject>
 #include <QString>
@@ -38,6 +39,10 @@ public:
     bool create(const QString& name, Kind kind = Kind::User);
     bool addTrack(const QString& name, const Track& track);
     void ensureRecommended();
+
+    // Наполняет рекомендательные папки полками движка по id полки. Папка,
+    // которой нет среди полок, очищается; пользовательские не затрагиваются.
+    void applyRecommendations(const QList<RecommendationShelf>& shelves);
 
     bool save(const std::filesystem::path& file) const;  // все плейлисты, JSON .plst
     bool load(const std::filesystem::path& file);        // заменяет store при успехе
