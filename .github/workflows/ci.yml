@@ -85,4 +85,14 @@ jobs:
         run: cmake --build build --parallel
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        shell: pwsh
+        run: |
+          $vcpkgBin = "$PWD\build\vcpkg_installed\x64-windows\bin"
+          if (Test-Path $vcpkgBin) {
+            $env:PATH = "$vcpkgBin;$env:PATH"
+          }
+          ctest --test-dir build --output-on-failure
+          if ($LASTEXITCODE -ne 0) {
+            ctest --test-dir build --rerun-failed -V
+            exit 1
+          }

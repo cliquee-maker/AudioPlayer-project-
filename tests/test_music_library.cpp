@@ -1,5 +1,6 @@
 #include <QtTest/QtTest>
 
+#include <QCoreApplication>
 #include <QDataStream>
 #include <QDir>
 #include <QFile>
@@ -16,9 +17,21 @@
 #include <wavfile.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <filesystem>
 
 #include "db/Database.hpp"
 #include "library/MusicLibrary.hpp"
+
+namespace {
+std::filesystem::path toPath(const QString& value) {
+#ifdef _WIN32
+    return std::filesystem::path(value.toStdWString());
+#else
+    return std::filesystem::path(value.toUtf8().constData());
+#endif
+}
+}  // namespace
 
 // Тесты этапа 2: инкрементальный скан библиотеки, теги/жанр, кэш обложек.
 class TestMusicLibrary : public QObject {
@@ -36,6 +49,10 @@ private:
 };
 
 void TestMusicLibrary::initTestCase() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+    QCoreApplication::setOrganizationName(QStringLiteral("AudioPlayerTests"));
+    QCoreApplication::setApplicationName(QStringLiteral("TestMusicLibrary"));
     // Не трогаем реальный AppDataLocation пользователя при тестах кэша обложек.
     QStandardPaths::setTestModeEnabled(true);
 }
@@ -72,7 +89,11 @@ bool TestMusicLibrary::writeSilentWav(const QString& filePath) {
 }
 
 bool TestMusicLibrary::writeTags(const QString& filePath) {
+#ifdef _WIN32
+    TagLib::RIFF::WAV::File wav(filePath.toStdWString().c_str());
+#else
     TagLib::RIFF::WAV::File wav(filePath.toUtf8().constData());
+#endif
     if (!wav.isValid() || wav.tag() == nullptr) return false;
 
     wav.tag()->setTitle("Tagged Track");
@@ -117,7 +138,7 @@ void TestMusicLibrary::incrementalScanSkipsUnchangedFiles() {
     MusicLibrary library(db);
     QSignalSpy changed(&library, &MusicLibrary::libraryChanged);
 
-    library.scan(musicDir.toStdString());
+    library.scan(toPath(musicDir));
     QCOMPARE(changed.count(), 1);
     QCOMPARE(library.tracks().size(), std::size_t(2));
     // Сортировка альбомная (альбом -> исполнитель -> номер -> название),
@@ -125,19 +146,23 @@ void TestMusicLibrary::incrementalScanSkipsUnchangedFiles() {
     QCOMPARE(library.tracks().at(0).title, QStringLiteral("Alpha"));
     QCOMPARE(library.tracks().at(1).title, QStringLiteral("Beta"));
 
-    QSqlQuery count(db.handle());
-    QVERIFY(count.exec(QStringLiteral("SELECT COUNT(*) FROM tracks")));
-    QVERIFY(count.next());
-    QCOMPARE(count.value(0).toInt(), 2);
+    {
+        QSqlQuery count(db.handle());
+        QVERIFY(count.exec(QStringLiteral("SELECT COUNT(*) FROM tracks")));
+        QVERIFY(count.next());
+        QCOMPARE(count.value(0).toInt(), 2);
+    }
 
     // Подменяем title прямо в кэше. Если второй скан пропустит неизменившийся
     // файл (mtime + size совпали), то прочитает именно подменённое значение.
-    QSqlQuery tamper(db.handle());
-    QVERIFY2(tamper.exec(QStringLiteral("UPDATE tracks SET title = 'Cached Title' WHERE title = 'Alpha'")),
-             qPrintable(tamper.lastError().text()));
-    QCOMPARE(tamper.numRowsAffected(), 1);
+    {
+        QSqlQuery tamper(db.handle());
+        QVERIFY2(tamper.exec(QStringLiteral("UPDATE tracks SET title = 'Cached Title' WHERE title = 'Alpha'")),
+                 qPrintable(tamper.lastError().text()));
+        QCOMPARE(tamper.numRowsAffected(), 1);
+    }
 
-    library.scan(musicDir.toStdString());
+    library.scan(toPath(musicDir));
     QCOMPARE(changed.count(), 2);
     QCOMPARE(library.tracks().size(), std::size_t(2));
     // Порядок альбомный (по названию), поэтому ищем трек, а не позицию:
@@ -157,20 +182,24 @@ void TestMusicLibrary::incrementalScanSkipsUnchangedFiles() {
                                   QFileDevice::FileModificationTime));
     alphaFile.close();
 
-    library.scan(musicDir.toStdString());
+    library.scan(toPath(musicDir));
     QCOMPARE(changed.count(), 3);
+    QCOMPARE(library.tracks().size(), std::size_t(2));
     QCOMPARE(library.tracks().at(0).title, QStringLiteral("Alpha"));
 
     // Удалённый файл вычищается из кэша (prune).
     QVERIFY(QFile::remove(beta));
-    library.scan(musicDir.toStdString());
+    library.scan(toPath(musicDir));
     QCOMPARE(changed.count(), 4);
     QCOMPARE(library.tracks().size(), std::size_t(1));
     QCOMPARE(library.tracks().at(0).title, QStringLiteral("Alpha"));
 
-    QVERIFY(count.exec(QStringLiteral("SELECT COUNT(*) FROM tracks")));
-    QVERIFY(count.next());
-    QCOMPARE(count.value(0).toInt(), 1);
+    {
+        QSqlQuery count(db.handle());
+        QVERIFY(count.exec(QStringLiteral("SELECT COUNT(*) FROM tracks")));
+        QVERIFY(count.next());
+        QCOMPARE(count.value(0).toInt(), 1);
+    }
 }
 
 void TestMusicLibrary::readsTagsGenreAndCachesCover() {
@@ -191,7 +220,7 @@ void TestMusicLibrary::readsTagsGenreAndCachesCover() {
     QVERIFY(db.migrate());
 
     MusicLibrary library(db);
-    library.scan(musicDir.toStdString());
+    library.scan(toPath(musicDir));
     QCOMPARE(library.tracks().size(), std::size_t(1));
 
     const Track& track = library.tracks().front();
@@ -203,26 +232,28 @@ void TestMusicLibrary::readsTagsGenreAndCachesCover() {
     QVERIFY(track.durationMs > 900 && track.durationMs < 1100);
     QVERIFY(!track.coverData.isEmpty());
 
-    QSqlQuery query(db.handle());
-    QVERIFY(query.exec(QStringLiteral(
-        "SELECT t.cover_path, g.name, t.track_number "
-        "FROM tracks t JOIN genres g ON g.id = t.genre_id")));
-    QVERIFY(query.next());
+    {
+        QSqlQuery query(db.handle());
+        QVERIFY(query.exec(QStringLiteral(
+            "SELECT t.cover_path, g.name, t.track_number "
+            "FROM tracks t JOIN genres g ON g.id = t.genre_id")));
+        QVERIFY(query.next());
 
-    const QString coverPath = query.value(0).toString();
-    QVERIFY(!coverPath.isEmpty());
-    QVERIFY(QFileInfo(coverPath).isAbsolute());
-    QVERIFY(QFileInfo::exists(coverPath));
-    QVERIFY(QDir::cleanPath(coverPath).startsWith(
-        QDir::cleanPath(QDir(Database::coversDir()).absolutePath()),
-        Qt::CaseInsensitive));
-    QCOMPARE(query.value(1).toString(), QStringLiteral("Jazz"));
-    QCOMPARE(query.value(2).toInt(), 3);
+        const QString coverPath = query.value(0).toString();
+        QVERIFY(!coverPath.isEmpty());
+        QVERIFY(QFileInfo(coverPath).isAbsolute());
+        QVERIFY(QFileInfo::exists(coverPath));
+        QVERIFY(QDir::cleanPath(coverPath).startsWith(
+            QDir::cleanPath(QDir(Database::coversDir()).absolutePath()),
+            Qt::CaseInsensitive));
+        QCOMPARE(query.value(1).toString(), QStringLiteral("Jazz"));
+        QCOMPARE(query.value(2).toInt(), 3);
 
-    // Вторая строка в genres при повторном скане не появляется.
-    QVERIFY(query.exec(QStringLiteral("SELECT COUNT(*) FROM genres WHERE name = 'Jazz'")));
-    QVERIFY(query.next());
-    QCOMPARE(query.value(0).toInt(), 1);
+        // Вторая строка в genres при повторном скане не появляется.
+        QVERIFY(query.exec(QStringLiteral("SELECT COUNT(*) FROM genres WHERE name = 'Jazz'")));
+        QVERIFY(query.next());
+        QCOMPARE(query.value(0).toInt(), 1);
+    }
 }
 
 QTEST_GUILESS_MAIN(TestMusicLibrary)
