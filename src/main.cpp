@@ -1,15 +1,23 @@
 #include <QApplication>
+#include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
+#include <QSettings>
 #include <QStandardPaths>
 
+#include "api/ApiCache.hpp"
+#include "api/HttpClient.hpp"
+#include "api/MusicBrainzClient.hpp"
+#include "api/RateLimiter.hpp"
 #include "audio/AudioEngine.hpp"
 #include "gui/MainWindow.hpp"
 #include "library/MusicLibrary.hpp"
 #include "library/Playlist.hpp"
 #include "library/PlaylistStore.hpp"
 #include "library/Track.hpp"
+#include "lyrics/LyricsService.hpp"
+#include "recommend/RecommendationService.hpp"
 #include "stats/ListeningStats.hpp"
 #include "stats/PlaybackTracker.hpp"
 
@@ -26,6 +34,7 @@ int main(int argc, char* argv[]) {
     PlaylistStore playlistStore;
     ListeningStats stats;
     PlaybackTracker tracker(stats);
+    RecommendationService recommendations(library, stats);
 
     QObject::connect(&playlist, &Playlist::currentChanged, &tracker,
                      [&playlist, &tracker](int index) {
@@ -58,9 +67,15 @@ int main(int argc, char* argv[]) {
         qWarning() << "Не удалось загрузить плейлисты из" << playlistsPath;
     }
 
-    // Рекомендательные папки существуют с первого кадра; наполняет их
-    // отдельный алгоритм через PlaylistStore::addTrack().
+    // Рекомендательные папки существуют с первого кадра; движок обновляет их
+    // при первом запуске или каждые 2 часа.
     playlistStore.ensureRecommended();
+    QObject::connect(&recommendations, &RecommendationService::shelvesChanged, &playlistStore,
+                     [&recommendations, &playlistStore] {
+                         playlistStore.applyRecommendations(recommendations.shelves());
+                         QSettings().setValue(QStringLiteral("recommendations/lastUpdatedMs"),
+                                              QDateTime::currentMSecsSinceEpoch());
+                     });
 
     // Автосохранение после каждой правки. Подключаем после загрузки, чтобы она
     // сама не перезаписывала файл.
@@ -74,7 +89,36 @@ int main(int argc, char* argv[]) {
 
     library.scan(AUDIOPLAYER_ASSETS_DIR "/music");
 
-    MainWindow window(engine, library, playlist, playlistStore, stats);
+    LyricsService lyricsService;
+    HttpClient apiHttp;
+    RateLimiter mbLimiter(RateLimiter::kMusicBrainzIntervalMs);
+    ApiCache apiCache;
+    apiCache.pruneExpired();
+    MusicBrainzClient musicBrainz(&apiHttp, &mbLimiter, &apiCache);
+
+    MainWindow window(engine, library, playlist, playlistStore, stats,
+                      &lyricsService, &musicBrainz);
+
+    // MainWindow успевает просканировать сохранённую папку пользователя;
+    // обновляем полки сразу, только если папок ещё нет или прошло >= 2 часов.
+    bool hasRecommendedTracks = false;
+    for (const PlaylistStore::Entry& entry : playlistStore.playlists()) {
+        if (entry.kind == PlaylistStore::Kind::Recommendation && entry.playlist->size() > 0) {
+            hasRecommendedTracks = true;
+            break;
+        }
+    }
+    const qint64 lastUpdatedMs =
+        QSettings().value(QStringLiteral("recommendations/lastUpdatedMs"), 0).toLongLong();
+    const qint64 elapsedMs = QDateTime::currentMSecsSinceEpoch() - lastUpdatedMs;
+    if (!hasRecommendedTracks || lastUpdatedMs <= 0 || elapsedMs < 0 ||
+        elapsedMs >= RecommendationService::kDefaultRefreshIntervalMs) {
+        recommendations.refresh();
+    } else {
+        recommendations.start(
+            static_cast<int>(RecommendationService::kDefaultRefreshIntervalMs - elapsedMs));
+    }
+
     window.show();
 
     return app.exec();

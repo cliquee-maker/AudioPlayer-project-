@@ -18,6 +18,31 @@ namespace {
 
 using json = nlohmann::json;
 
+// Имя папки и id полки RecommendationEngine. Совпадение по id, а не по
+// заголовку: заголовок полки может меняться, имя папки — это данные store.
+struct RecommendedFolder {
+    QString id;
+    QString name;
+};
+
+const QList<RecommendedFolder>& recommendedFolders() {
+    static const QList<RecommendedFolder> folders = {
+        {QStringLiteral("similar"), QStringLiteral("Похожее на любимое")},
+        {QStringLiteral("genres"), QStringLiteral("Любимые жанры")},
+        {QStringLiteral("evening"), QStringLiteral("Для вечера")},
+        {QStringLiteral("new"), QStringLiteral("Новое из библиотеки")},
+    };
+    return folders;
+}
+
+bool sameTracks(const Playlist& playlist, const std::vector<Track>& tracks) {
+    if (playlist.size() != static_cast<int>(tracks.size())) return false;
+    for (int i = 0; i < playlist.size(); ++i) {
+        if (playlist.at(i).path != tracks[static_cast<std::size_t>(i)].path) return false;
+    }
+    return true;
+}
+
 json trackToJson(const Track& track) {
     json item;
     item["path"] = track.path.u8string();
@@ -70,11 +95,29 @@ bool PlaylistStore::addTrack(const QString& name, const Track& track) {
 }
 
 void PlaylistStore::ensureRecommended() {
-    // Пока пустые: наполнение выполнит отдельный алгоритм через addTrack().
-    create(QStringLiteral("Похожее на любимое"), Kind::Recommendation);
-    create(QStringLiteral("Любимые жанры"), Kind::Recommendation);
-    create(QStringLiteral("Для вечера"), Kind::Recommendation);
-    create(QStringLiteral("Новое из библиотеки"), Kind::Recommendation);
+    // Создаются пустыми: applyRecommendations() наполняет их после пересборки.
+    for (const RecommendedFolder& folder : recommendedFolders()) {
+        create(folder.name, Kind::Recommendation);
+    }
+}
+
+void PlaylistStore::applyRecommendations(const QList<RecommendationShelf>& shelves) {
+    for (const RecommendedFolder& folder : recommendedFolders()) {
+        const Entry* entry = find(folder.name);
+        if (entry == nullptr || entry->kind != Kind::Recommendation) continue;
+
+        std::vector<Track> tracks;
+        for (const RecommendationShelf& shelf : shelves) {
+            if (shelf.id != folder.id) continue;
+            tracks.reserve(static_cast<std::size_t>(shelf.items.size()));
+            for (const RecommendationItem& item : shelf.items) tracks.push_back(item.track);
+            break;
+        }
+        // Без проверки каждая пересборка перезаписывает .plst (с обложками)
+        // и перестраивает панель, хотя содержимое папки не изменилось.
+        if (sameTracks(*entry->playlist, tracks)) continue;
+        entry->playlist->replaceTracks(tracks);
+    }
 }
 
 bool PlaylistStore::save(const std::filesystem::path& file) const {

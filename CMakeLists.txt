@@ -227,6 +227,7 @@ target_include_directories(gui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(gui PUBLIC
     audio
     library
+    services
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Multimedia
 )
 

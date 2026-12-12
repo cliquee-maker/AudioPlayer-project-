@@ -11,13 +11,6 @@ RecommendationService::RecommendationService(MusicLibrary& library,
     : QObject(parent), engine_(library, stats) {
     timer_.setSingleShot(true);
     connect(&timer_, &QTimer::timeout, this, &RecommendationService::rebuild);
-
-    // Один и тот же дебаунс на оба источника: массовый скан библиотеки и
-    // серия recordPlay() не должны пересобирать полки на каждое событие.
-    connect(&library, &MusicLibrary::libraryChanged,
-            this, &RecommendationService::scheduleRebuild);
-    connect(&stats, &ListeningStats::statsChanged,
-            this, &RecommendationService::scheduleRebuild);
 }
 
 QList<RecommendationShelf> RecommendationService::shelves() const {
@@ -26,21 +19,28 @@ QList<RecommendationShelf> RecommendationService::shelves() const {
 
 void RecommendationService::setCurrentTrack(const std::filesystem::path& path) {
     engine_.setCurrentTrack(path);
-    scheduleRebuild();
 }
 
 void RecommendationService::setExternalSimilarArtists(
     const QHash<QString, QStringList>& similar) {
     engine_.setExternalSimilarArtists(similar);
-    scheduleRebuild();
 }
 
-void RecommendationService::setDebounceInterval(int ms) {
-    debounceMs_ = std::max(0, ms);
+void RecommendationService::setRefreshInterval(int ms) {
+    refreshIntervalMs_ = std::max(1, ms);
+    if (timer_.isActive()) timer_.start(refreshIntervalMs_);
 }
 
-int RecommendationService::debounceInterval() const {
-    return debounceMs_;
+int RecommendationService::refreshInterval() const {
+    return refreshIntervalMs_;
+}
+
+void RecommendationService::start(int initialDelayMs) {
+    timer_.start(initialDelayMs >= 0 ? initialDelayMs : refreshIntervalMs_);
+}
+
+void RecommendationService::stop() {
+    timer_.stop();
 }
 
 void RecommendationService::refresh() {
@@ -48,11 +48,8 @@ void RecommendationService::refresh() {
     rebuild();
 }
 
-void RecommendationService::scheduleRebuild() {
-    timer_.start(debounceMs_);
-}
-
 void RecommendationService::rebuild() {
     shelves_ = engine_.build();
+    timer_.start(refreshIntervalMs_);
     emit shelvesChanged();
 }

@@ -26,7 +26,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build g++ pkg-config \
-            qt6-base-dev qt6-multimedia-dev \
+            qt6-base-dev qt6-multimedia-dev libqt6sql6-sqlite \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             libtag1-dev nlohmann-json3-dev
 
@@ -85,4 +85,14 @@ jobs:
         run: cmake --build build --parallel
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        shell: pwsh
+        run: |
+          $vcpkgBin = "$PWD\build\vcpkg_installed\x64-windows\bin"
+          if (Test-Path $vcpkgBin) {
+            $env:PATH = "$vcpkgBin;$env:PATH"
+          }
+          ctest --test-dir build --output-on-failure
+          if ($LASTEXITCODE -ne 0) {
+            ctest --test-dir build --rerun-failed -V
+            exit 1
+          }

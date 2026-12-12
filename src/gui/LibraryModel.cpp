@@ -1,10 +1,11 @@
 #include "gui/LibraryModel.hpp"
 
 #include "library/MusicLibrary.hpp"
-#include "library/Track.hpp"
 
 #include <QPainter>
 #include <QPixmap>
+
+#include <utility>
 
 namespace {
 constexpr int kColumns = 5;
@@ -34,18 +35,31 @@ QIcon makeFallbackIcon() {
 }
 }  // namespace
 
+LibraryModel::LibraryModel(QObject* parent) : QAbstractTableModel(parent) {}
+
 LibraryModel::LibraryModel(MusicLibrary& library, QObject* parent)
-    : QAbstractTableModel(parent), library_(library) {
-    connect(&library_, &MusicLibrary::libraryChanged, this, [this] {
+    : QAbstractTableModel(parent), library_(&library) {
+    connect(library_, &MusicLibrary::libraryChanged, this, [this] {
         iconCache_.clear();
         beginResetModel();
         endResetModel();
     });
 }
 
+void LibraryModel::setTracks(std::vector<Track> tracks) {
+    iconCache_.clear();
+    beginResetModel();
+    ownedTracks_ = std::move(tracks);
+    endResetModel();
+}
+
+const std::vector<Track>& LibraryModel::tracks() const {
+    return library_ != nullptr ? library_->tracks() : ownedTracks_;
+}
+
 int LibraryModel::rowCount(const QModelIndex& parent) const {
     if (parent.isValid()) return 0;
-    return static_cast<int>(library_.tracks().size());
+    return static_cast<int>(tracks().size());
 }
 
 int LibraryModel::columnCount(const QModelIndex& parent) const {
@@ -73,9 +87,9 @@ QIcon LibraryModel::iconFor(const Track& track) const {
 QVariant LibraryModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid()) return {};
 
-    const auto& tracks = library_.tracks();
-    if (index.row() < 0 || index.row() >= static_cast<int>(tracks.size())) return {};
-    const Track& track = tracks[static_cast<std::size_t>(index.row())];
+    const auto& items = tracks();
+    if (index.row() < 0 || index.row() >= static_cast<int>(items.size())) return {};
+    const Track& track = items[static_cast<std::size_t>(index.row())];
 
     if (role == TrackNumberRole) return track.trackNumber;
 
