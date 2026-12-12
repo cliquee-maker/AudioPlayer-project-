@@ -32,6 +32,9 @@ set(CMAKE_AUTORCC ON)
 option(AUDIOPLAYER_FETCH_DEPS "Собирать отсутствующие зависимости из исходников" ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Multimedia Sql Network)
+if(UNIX AND NOT APPLE)
+    find_package(Qt6 QUIET COMPONENTS DBus)
+endif()
 find_package(nlohmann_json QUIET)
 find_package(taglib QUIET)
 
@@ -236,6 +239,14 @@ target_link_libraries(gui PUBLIC
     services
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Multimedia
 )
+if(TARGET Qt6::DBus)
+    target_sources(gui PRIVATE
+        src/gui/MprisController.cpp
+        include/gui/MprisController.hpp
+    )
+    target_link_libraries(gui PUBLIC Qt6::DBus)
+    target_compile_definitions(gui PUBLIC AUDIOPLAYER_HAS_MPRIS=1)
+endif()
 
 # --- Приложение ---
 # Реализации контрактов живут в таргете library, поэтому приложение

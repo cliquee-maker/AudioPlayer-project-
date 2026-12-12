@@ -49,6 +49,7 @@ public:
 signals:
     void changed();                 // состав/порядок изменился
     void currentChanged(int index); // сменился текущий трек
+    void repeatChanged(Playlist::Repeat mode);
 
 private:
     void shuffleFrom(int start);
