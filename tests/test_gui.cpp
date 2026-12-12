@@ -1,5 +1,6 @@
 #include "api/ApiCache.hpp"
 #include "api/HttpClient.hpp"
+#include "api/ListenBrainzClient.hpp"
 #include "api/MusicBrainzClient.hpp"
 #include "audio/AudioEngine.hpp"
 #include "db/Database.hpp"
@@ -14,6 +15,7 @@
 #include "library/Playlist.hpp"
 #include "library/PlaylistStore.hpp"
 #include "lyrics/LyricsService.hpp"
+#include "recommend/RecommendationService.hpp"
 #include "stats/ListeningStats.hpp"
 #include "stats/StatsDatabase.hpp"
 
@@ -212,6 +214,7 @@ private slots:
     void shuffleAutoAdvanceStopsAtEnd();
     void lyricsServiceUpdatesLyricsPanel();
     void musicBrainzUpdatesRecommendationsApiText();
+    void musicBrainzAndListenBrainzShowSimilarAndSideProjects();
     void languageSwitchTranslatesUiAndPersists();
 };
 
@@ -859,6 +862,140 @@ void GuiTest::musicBrainzUpdatesRecommendationsApiText() {
     QVERIFY(text.contains(QStringLiteral("Portishead")));
     QVERIFY(text.contains(QStringLiteral("trip hop")));
     QVERIFY(!text.contains(QStringLiteral("Dummy")));
+}
+
+void GuiTest::musicBrainzAndListenBrainzShowSimilarAndSideProjects() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString musicDir = dir.filePath(QStringLiteral("music"));
+    QVERIFY(QDir().mkpath(musicDir));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/roads.wav"),
+                           "Roads", "Portishead", "Dummy"));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/teardrop.wav"),
+                           "Teardrop", "Massive Attack", "Mezzanine"));
+
+    Database db(QStringLiteral("gui-mb-lb-test-db"));
+    QVERIFY(db.open(dir.filePath(QStringLiteral("library.db"))));
+    QVERIFY(db.migrate());
+
+    MusicLibrary library(db);
+    library.scan(pathFromDb(musicDir));
+    QCOMPARE(static_cast<int>(library.tracks().size()), 2);
+
+    Playlist queue;
+    PlaylistStore store;
+    store.ensureRecommended();
+    AudioEngine engine;
+    ListeningStats stats(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    RecommendationService recommendations(library, stats);
+
+    // Seed stats with Portishead so seedArtist is deterministic regardless of scan order.
+    const Track* roadsTrack = nullptr;
+    for (const Track& t : library.tracks()) {
+        if (t.artist == QStringLiteral("Portishead")) {
+            roadsTrack = &t;
+            break;
+        }
+    }
+    QVERIFY(roadsTrack != nullptr);
+    stats.recordPlay(*roadsTrack, 120'000);
+
+    class RichMbHttpClient : public IHttpClient {
+    public:
+        void get(const QUrl& url, const QHash<QString, QString>&,
+                 std::function<void(const HttpResult&)> done) override {
+            HttpResult result;
+            result.status = 200;
+            const QString path = url.path();
+            if (path == QStringLiteral("/ws/2/release-group/")) {
+                result.body = QByteArrayLiteral(
+                    R"({"release-groups":[)"
+                    R"({"id":"rg1","title":"Dummy","primary-type":"Album","first-release-date":"1994-08-22"},)"
+                    R"({"id":"rg2","title":"Third","primary-type":"Album","first-release-date":"2008-04-28"}]})");
+            } else if (path == QStringLiteral("/ws/2/artist/mbid-1")) {
+                result.body = QByteArrayLiteral(
+                    R"({"id":"mbid-1","name":"Portishead","type":"Group",)"
+                    R"("genres":[{"name":"trip hop","count":10}],)"
+                    R"("relations":[{"type":"member of band","direction":"backward","ended":false,)"
+                    R"("artist":{"id":"mem-geoff","name":"Geoff Barrow","type":"Person"}}]})");
+            } else if (path == QStringLiteral("/ws/2/artist/mem-geoff")) {
+                result.body = QByteArrayLiteral(
+                    R"({"id":"mem-geoff","name":"Geoff Barrow","type":"Person",)"
+                    R"("relations":[{"type":"member of band","direction":"forward",)"
+                    R"("artist":{"id":"sp-beak","name":"Beak>","type":"Group"}}]})");
+            } else {
+                result.body = QByteArrayLiteral(
+                    R"({"artists":[{"id":"mbid-1","name":"Portishead","score":100,"type":"Group","country":"GB"}]})");
+            }
+            QTimer::singleShot(0, [done = std::move(done), result]() { done(result); });
+        }
+        void cancel() override {}
+    };
+
+    class RichLbHttpClient : public IHttpClient {
+    public:
+        void get(const QUrl& url, const QHash<QString, QString>&,
+                 std::function<void(const HttpResult&)> done) override {
+            HttpResult result;
+            result.status = 200;
+            const QString path = url.path();
+            if (path == QStringLiteral("/1/lb-radio/artist/mbid-1")) {
+                result.body = QByteArrayLiteral(
+                    R"({"sim-ma":[{"recording_mbid":"r1","similar_artist_mbid":"sim-ma",)"
+                    R"("similar_artist_name":"Massive Attack","total_listen_count":1000}]})");
+            } else if (path == QStringLiteral("/1/popularity/top-release-groups-for-artist/sim-ma")) {
+                result.body = QByteArrayLiteral(
+                    R"([{"release_group_mbid":"rg-m","total_listen_count":900,)"
+                    R"("release_group":{"name":"Blue Lines","type":"Album","date":"1991-04-08"}}])");
+            } else if (path == QStringLiteral("/1/popularity/top-recordings-for-artist/sim-ma")) {
+                result.body = QByteArrayLiteral(
+                    R"([{"recording_mbid":"rec-a","recording_name":"Angel",)"
+                    R"("release_name":"Mezzanine","total_listen_count":800}])");
+            }
+            QTimer::singleShot(0, [done = std::move(done), result]() { done(result); });
+        }
+        void cancel() override {}
+    };
+
+    ApiCache cache(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    RichMbHttpClient mbHttp;
+    RichLbHttpClient lbHttp;
+    MusicBrainzClient musicBrainz(&mbHttp, nullptr, &cache);
+    ListenBrainzClient listenBrainz(&lbHttp, nullptr, &cache);
+
+    MainWindow window(engine, library, queue, store, stats, nullptr,
+                      &musicBrainz, &listenBrainz, &recommendations);
+
+    auto* refreshApi = window.findChild<QPushButton*>(QStringLiteral("refreshApiButton"));
+    auto* apiText = window.findChild<QTextEdit*>(QStringLiteral("recommendationsApiText"));
+    QVERIFY(refreshApi != nullptr);
+    QVERIFY(apiText != nullptr);
+
+    refreshApi->click();
+
+    QTRY_VERIFY(apiText->toPlainText().contains(QStringLiteral("Beak>")) &&
+                apiText->toPlainText().contains(QStringLiteral("Angel")));
+
+    const QString text = apiText->toPlainText();
+    QVERIFY(text.contains(QStringLiteral("Portishead")));
+    QVERIFY(text.contains(QStringLiteral("trip hop")));
+    QVERIFY(text.contains(QStringLiteral("Third")));
+    QVERIFY(text.contains(QStringLiteral("Massive Attack [в библиотеке]")));
+    QVERIFY(text.contains(QStringLiteral("Blue Lines (1991)")));
+    QVERIFY(text.contains(QStringLiteral("Angel")));
+    QVERIFY(text.contains(QStringLiteral("Beak> — сайд-проект (Geoff Barrow)")));
+
+    bool foundMassiveInSimilarShelf = false;
+    for (const RecommendationShelf& shelf : recommendations.shelves()) {
+        if (shelf.id != QStringLiteral("similar")) continue;
+        for (const RecommendationItem& item : shelf.items) {
+            if (item.track.artist == QStringLiteral("Massive Attack")) {
+                foundMassiveInSimilarShelf = true;
+                break;
+            }
+        }
+    }
+    QVERIFY(foundMassiveInSimilarShelf);
 }
 
 void GuiTest::languageSwitchTranslatesUiAndPersists() {

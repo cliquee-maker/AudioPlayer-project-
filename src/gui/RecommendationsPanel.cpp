@@ -101,7 +101,7 @@ RecommendationsPanel::RecommendationsPanel(PlaylistStore& store, QWidget* parent
     apiText_->setFrameShape(QFrame::StyledPanel);
     apiText_->setPlainText(
         tr("Нажмите «Обновить» или откройте раздел, чтобы загрузить "
-           "рекомендации из MusicBrainz."));
+           "рекомендации из MusicBrainz и ListenBrainz."));
 
     auto* overviewLayout = new QVBoxLayout(overviewPage_);
     overviewLayout->setContentsMargins(6, 6, 6, 6);
@@ -219,7 +219,7 @@ RecommendationsPanel::RecommendationsPanel(PlaylistStore& store, QWidget* parent
         if (!hasCustomApiText_) {
             apiText_->setPlainText(
                 tr("Нажмите «Обновить» или откройте раздел, чтобы загрузить "
-                   "рекомендации из MusicBrainz."));
+                   "рекомендации из MusicBrainz и ListenBrainz."));
         }
         playButton_->setText(tr("Играть"));
         backToFoldersButton->setText(tr("К папкам"));

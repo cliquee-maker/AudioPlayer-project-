@@ -1,5 +1,6 @@
 #include "gui/MainWindow.hpp"
 
+#include "api/ListenBrainzClient.hpp"
 #include "api/MusicBrainzClient.hpp"
 #include "audio/AudioEngine.hpp"
 #include "gui/AppTranslator.hpp"
@@ -17,6 +18,7 @@
 #include "library/Track.hpp"
 #include "lyrics/LyricsService.hpp"
 #include "lyrics/LyricsTypes.hpp"
+#include "recommend/RecommendationService.hpp"
 #include "stats/ListeningStats.hpp"
 
 #include <QAction>
@@ -48,7 +50,8 @@
 MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& playlist,
                        PlaylistStore& store, ListeningStats& stats,
                        LyricsService* lyrics, MusicBrainzClient* musicBrainz,
-                       QWidget* parent)
+                       ListenBrainzClient* listenBrainz,
+                       RecommendationService* recommendations, QWidget* parent)
     : QMainWindow(parent),
       engine_(engine),
       library_(library),
@@ -57,7 +60,14 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
       stats_(stats),
       lyrics_(lyrics),
       musicBrainz_(musicBrainz),
+      listenBrainz_(listenBrainz),
+      recommendations_(recommendations),
       visualSource_(engine) {
+    if (musicBrainz_ != nullptr) {
+        discovery_ = new ExternalDiscoveryService(musicBrainz_, listenBrainz_, this);
+        connect(discovery_, &ExternalDiscoveryService::updated, this,
+                &MainWindow::onDiscoveryUpdated);
+    }
     auto* central = new QWidget(this);
     auto* layout = new QVBoxLayout(central);
     layout->setContentsMargins(10, 10, 10, 10);
@@ -588,6 +598,10 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
         detailsToggleAction->setText(detailTabs->isVisible() ? tr("Свернуть")
                                                              : tr("Развернуть"));
         control_->setEffectName(visualizer_->modeName());
+        if (hasDiscoveryResult_ && recommendationsPanel_ != nullptr) {
+            recommendationsPanel_->setApiText(
+                formatApiRecommendations(lastDiscoveryResult_));
+        }
     };
     retranslateUi_();
 }
@@ -600,7 +614,7 @@ void MainWindow::changeEvent(QEvent* event) {
 }
 
 void MainWindow::refreshApiRecommendations() {
-    if (musicBrainz_ == nullptr || recommendationsPanel_ == nullptr) return;
+    if (discovery_ == nullptr || recommendationsPanel_ == nullptr) return;
 
     QString seedArtist;
     auto top30 = stats_.topArtists(ListeningStats::Period::Last30Days, 1);
@@ -619,6 +633,7 @@ void MainWindow::refreshApiRecommendations() {
         }
     }
     if (seedArtist.isEmpty()) {
+        hasDiscoveryResult_ = false;
         recommendationsPanel_->setApiText(
             tr("Добавьте треки с тегом исполнителя, чтобы загрузить "
                "рекомендации из MusicBrainz."));
@@ -626,106 +641,192 @@ void MainWindow::refreshApiRecommendations() {
     }
 
     apiLoaded_ = true;
-    recommendationsPanel_->setApiText(
-        tr("Загрузка данных MusicBrainz для «%1»…").arg(seedArtist));
+    discovery_->fetch(seedArtist);
+}
 
-    QPointer<MainWindow> self(this);
-    musicBrainz_->searchArtist(
-        seedArtist,
-        [self, seedArtist](const QList<MbArtistMatch>& matches, const QString& error) {
-            if (!self) return;
-            if (!error.isEmpty()) {
-                QString shownError = QCoreApplication::translate(
-                    "App", error.toUtf8().constData());
-                if (shownError.isEmpty()) shownError = error;
-                self->recommendationsPanel_->setApiText(
-                    tr("Ошибка MusicBrainz для «%1»: %2").arg(seedArtist, shownError));
-                return;
+void MainWindow::onDiscoveryUpdated(const ArtistDiscoveryResult& result) {
+    if (recommendationsPanel_ == nullptr) return;
+    lastDiscoveryResult_ = result;
+    hasDiscoveryResult_ = true;
+    recommendationsPanel_->setApiText(formatApiRecommendations(result));
+
+    if (recommendations_ != nullptr && result.seedFound) {
+        QStringList related = result.allRelatedArtistNames();
+        related.sort(Qt::CaseInsensitive);
+        if (!related.isEmpty() && related != lastPushedExternalArtists_) {
+            lastPushedExternalArtists_ = related;
+            QHash<QString, QStringList> map;
+            const QString seedName = result.seedArtist.name.trimmed();
+            if (!seedName.isEmpty()) map.insert(seedName, related);
+            const QString queryName = result.queryArtist.trimmed();
+            if (!queryName.isEmpty() &&
+                queryName.compare(seedName, Qt::CaseInsensitive) != 0) {
+                map.insert(queryName, related);
             }
-            if (matches.isEmpty()) {
-                self->recommendationsPanel_->setApiText(
-                    tr("Исполнитель «%1» не найден в MusicBrainz.").arg(seedArtist));
-                return;
+            recommendations_->setExternalSimilarArtists(map);
+            recommendations_->refresh();
+        }
+    }
+}
+
+QString MainWindow::formatApiRecommendations(
+    const ArtistDiscoveryResult& result) const {
+    auto translateError = [](const QString& error) {
+        QString translated =
+            QCoreApplication::translate("App", error.toUtf8().constData());
+        return translated.isEmpty() ? error : translated;
+    };
+
+    if (!result.seedError.isEmpty()) {
+        return tr("Ошибка MusicBrainz для «%1»: %2")
+            .arg(result.queryArtist, translateError(result.seedError));
+    }
+    if (!result.seedFound) {
+        if (result.loading) {
+            return tr("Загрузка данных MusicBrainz для «%1»…")
+                .arg(result.queryArtist);
+        }
+        return tr("Исполнитель «%1» не найден в MusicBrainz.")
+            .arg(result.queryArtist);
+    }
+
+    QSet<QString> ownedArtists;
+    QSet<QString> ownedAlbums;
+    for (const Track& track : library_.tracks()) {
+        const QString artistKey = track.artist.trimmed().toLower();
+        if (!artistKey.isEmpty()) ownedArtists.insert(artistKey);
+        if (track.artist.trimmed().compare(result.seedArtist.name,
+                                           Qt::CaseInsensitive) == 0 &&
+            !track.album.trimmed().isEmpty()) {
+            ownedAlbums.insert(track.album.trimmed().toLower());
+        }
+    }
+
+    QStringList lines;
+    QString heading = result.seedArtist.name;
+    if (!result.seedArtist.country.isEmpty()) {
+        heading += QStringLiteral(" (%1)").arg(result.seedArtist.country);
+    }
+    lines << tr("Исполнитель (MusicBrainz): %1").arg(heading);
+    if (!result.genres.isEmpty()) {
+        lines << tr("Жанры: %1")
+                     .arg(result.genres.mid(0, 6).join(QStringLiteral(", ")));
+    }
+    lines << QString();
+
+    QList<MbReleaseGroup> candidates;
+    for (const MbReleaseGroup& group : result.releaseGroups) {
+        if (group.primaryType == QStringLiteral("Album") ||
+            group.primaryType == QStringLiteral("EP")) {
+            candidates.append(group);
+        }
+    }
+    if (candidates.isEmpty()) candidates = result.releaseGroups;
+
+    QList<MbReleaseGroup> missing;
+    for (const MbReleaseGroup& group : candidates) {
+        if (!ownedAlbums.contains(group.title.trimmed().toLower())) {
+            missing.append(group);
+        }
+    }
+    std::sort(missing.begin(), missing.end(),
+              [](const MbReleaseGroup& a, const MbReleaseGroup& b) {
+                  return a.firstReleaseDate > b.firstReleaseDate;
+              });
+
+    if (!result.releasesError.isEmpty()) {
+        lines << tr("Не удалось получить список релизов: %1")
+                     .arg(translateError(result.releasesError));
+    } else if (result.loading && result.releaseGroups.isEmpty()) {
+        lines << tr("Загрузка релизов…");
+    } else if (missing.isEmpty()) {
+        lines << tr("Все найденные релизы уже есть в вашей библиотеке.");
+    } else {
+        lines << tr("Релизы, которых нет в библиотеке:");
+        const int count = std::min(10, static_cast<int>(missing.size()));
+        for (int i = 0; i < count; ++i) {
+            const MbReleaseGroup& g = missing.at(i);
+            const QString date = g.firstReleaseDate.isEmpty()
+                ? tr("дата неизвестна")
+                : g.firstReleaseDate;
+            const QString type = g.primaryType.isEmpty()
+                ? QString()
+                : QStringLiteral(" [%1]").arg(g.primaryType);
+            lines << QStringLiteral("• %1 (%2)%3").arg(g.title, date, type);
+        }
+    }
+
+    if (result.listenBrainzEnabled) {
+        lines << QString();
+        lines << tr("Похожие исполнители (ListenBrainz):");
+        if (result.similarLoading && result.similarArtists.isEmpty()) {
+            lines << tr("Загрузка похожих исполнителей из ListenBrainz…");
+        } else if (!result.similarError.isEmpty()) {
+            lines << tr("Не удалось получить похожих исполнителей: %1")
+                         .arg(translateError(result.similarError));
+        } else if (result.similarArtists.isEmpty()) {
+            lines << tr("Похожие исполнители не найдены.");
+        } else {
+            for (const SimilarArtistDetails& sim : result.similarArtists) {
+                QString artistLine = QStringLiteral("• %1").arg(sim.name);
+                if (ownedArtists.contains(sim.name.trimmed().toLower())) {
+                    artistLine += tr(" [в библиотеке]");
+                }
+                lines << artistLine;
+
+                if (!sim.detailsLoaded) {
+                    lines << tr("  Загрузка альбомов и треков…");
+                } else {
+                    if (!sim.albums.isEmpty()) {
+                        QStringList albumLabels;
+                        for (const LbReleaseGroup& album : sim.albums) {
+                            QString label = album.title;
+                            if (album.date.size() >= 4) {
+                                label += QStringLiteral(" (%1)").arg(
+                                    album.date.left(4));
+                            }
+                            albumLabels << label;
+                        }
+                        lines << tr("  Альбомы: %1")
+                                     .arg(albumLabels.join(QStringLiteral(", ")));
+                    }
+                    if (!sim.tracks.isEmpty()) {
+                        QStringList trackLabels;
+                        for (const LbTopRecording& track : sim.tracks) {
+                            trackLabels << track.title;
+                        }
+                        lines << tr("  Треки: %1")
+                                     .arg(trackLabels.join(QStringLiteral(", ")));
+                    }
+                }
             }
-            const MbArtistMatch top = matches.first();
-            self->musicBrainz_->artistInfo(
-                top.mbid, [self, top](const MbArtistInfo& info) {
-                    if (!self) return;
-                    const QStringList tags = info.effectiveTags();
-                    self->musicBrainz_->releaseGroups(
-                        top.mbid,
-                        [self, top, tags](const QList<MbReleaseGroup>& groups,
-                                          const QString& releaseError) {
-                            if (!self) return;
+        }
+    }
 
-                            QSet<QString> ownedAlbums;
-                            for (const Track& track : self->library_.tracks()) {
-                                if (track.artist.trimmed().compare(
-                                        top.name, Qt::CaseInsensitive) == 0 &&
-                                    !track.album.trimmed().isEmpty()) {
-                                    ownedAlbums.insert(track.album.trimmed().toLower());
-                                }
-                            }
+    lines << QString();
+    lines << tr("Сайд-проекты (MusicBrainz):");
+    for (const ArtistSideProject& side : result.sideProjects) {
+        QString attribution;
+        if (!side.viaMember.isEmpty()) {
+            attribution = tr(" — сайд-проект (%1)").arg(side.viaMember);
+        } else if (side.relation == QStringLiteral("subgroup")) {
+            attribution = tr(" — подгруппа");
+        } else if (side.relation == QStringLiteral("collaboration")) {
+            attribution = tr(" — коллаборация");
+        } else if (side.relation == QStringLiteral("member")) {
+            attribution = tr(" — участник");
+        }
+        QString sideLine = QStringLiteral("• %1%2").arg(side.name, attribution);
+        if (ownedArtists.contains(side.name.trimmed().toLower())) {
+            sideLine += tr(" [в библиотеке]");
+        }
+        lines << sideLine;
+    }
+    if (result.sideProjectsLoading) {
+        lines << tr("Поиск сайд-проектов в MusicBrainz…");
+    } else if (result.sideProjects.isEmpty()) {
+        lines << tr("Сайд-проекты не найдены.");
+    }
 
-                            QList<MbReleaseGroup> candidates;
-                            for (const MbReleaseGroup& group : groups) {
-                                if (group.primaryType == QStringLiteral("Album") ||
-                                    group.primaryType == QStringLiteral("EP")) {
-                                    candidates.append(group);
-                                }
-                            }
-                            if (candidates.isEmpty()) candidates = groups;
-
-                            QList<MbReleaseGroup> missing;
-                            for (const MbReleaseGroup& group : candidates) {
-                                if (!ownedAlbums.contains(
-                                        group.title.trimmed().toLower())) {
-                                    missing.append(group);
-                                }
-                            }
-                            std::sort(missing.begin(), missing.end(),
-                                      [](const MbReleaseGroup& a,
-                                         const MbReleaseGroup& b) {
-                                          return a.firstReleaseDate > b.firstReleaseDate;
-                                      });
-
-                            QStringList lines;
-                            QString heading = top.name;
-                            if (!top.country.isEmpty()) {
-                                heading += QStringLiteral(" (%1)").arg(top.country);
-                            }
-                            lines << tr("Исполнитель (MusicBrainz): %1").arg(heading);
-                            if (!tags.isEmpty()) {
-                                lines << tr("Жанры: %1")
-                                             .arg(tags.mid(0, 6).join(QStringLiteral(", ")));
-                            }
-                            lines << QString();
-                            if (!releaseError.isEmpty()) {
-                                QString shownReleaseError = QCoreApplication::translate(
-                                    "App", releaseError.toUtf8().constData());
-                                if (shownReleaseError.isEmpty()) shownReleaseError = releaseError;
-                                lines << tr("Не удалось получить список релизов: %1")
-                                             .arg(shownReleaseError);
-                            } else if (missing.isEmpty()) {
-                                lines << tr("Все найденные релизы уже есть в вашей библиотеке.");
-                            } else {
-                                lines << tr("Релизы, которых нет в библиотеке:");
-                                const int count = std::min(10, static_cast<int>(missing.size()));
-                                for (int i = 0; i < count; ++i) {
-                                    const MbReleaseGroup& g = missing.at(i);
-                                    const QString date = g.firstReleaseDate.isEmpty()
-                                        ? tr("дата неизвестна")
-                                        : g.firstReleaseDate;
-                                    const QString type = g.primaryType.isEmpty()
-                                        ? QString()
-                                        : QStringLiteral(" [%1]").arg(g.primaryType);
-                                    lines << QStringLiteral("• %1 (%2)%3")
-                                                 .arg(g.title, date, type);
-                                }
-                            }
-                            self->recommendationsPanel_->setApiText(
-                                lines.join(QLatin1Char('\n')));
-                        });
-                });
-        });
+    return lines.join(QLatin1Char('\n'));
 }

@@ -108,7 +108,7 @@ QUrl MusicBrainzClient::searchArtistUrl(const QUrl& base, const QString& name,
 QUrl MusicBrainzClient::artistInfoUrl(const QUrl& base, const QString& mbid) {
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("inc"),
-                       QStringLiteral("genres+tags+url-rels"));
+                       QStringLiteral("genres+tags+url-rels+artist-rels"));
     return setStandardQuery(
         base, QStringLiteral("/ws/2/artist/%1").arg(mbidPath(mbid)), query);
 }
@@ -188,10 +188,40 @@ MbArtistInfo MusicBrainzClient::parseArtistInfo(const QByteArray& body) {
     const QJsonObject object = document.object();
     info.mbid = object.value(QStringLiteral("id")).toString();
     info.name = object.value(QStringLiteral("name")).toString();
+    info.type = object.value(QStringLiteral("type")).toString().trimmed();
     info.genres = normalizeTagList(
         namesFromJsonArray(object.value(QStringLiteral("genres")).toArray()));
     info.tags = normalizeTagList(
         namesFromJsonArray(object.value(QStringLiteral("tags")).toArray()));
+
+    const QJsonArray relations =
+        object.value(QStringLiteral("relations")).toArray();
+    for (const QJsonValue& value : relations) {
+        if (!value.isObject()) continue;
+        const QJsonObject relObj = value.toObject();
+        const QJsonValue artistVal = relObj.value(QStringLiteral("artist"));
+        if (!artistVal.isObject()) continue;
+        const QJsonObject artistObj = artistVal.toObject();
+
+        MbArtistRelation rel;
+        rel.mbid = artistObj.value(QStringLiteral("id")).toString();
+        rel.name = artistObj.value(QStringLiteral("name")).toString();
+        rel.artistType =
+            artistObj.value(QStringLiteral("type")).toString().trimmed();
+        rel.type = relObj.value(QStringLiteral("type"))
+                       .toString()
+                       .trimmed()
+                       .toLower();
+        rel.direction = relObj.value(QStringLiteral("direction"))
+                            .toString()
+                            .trimmed()
+                            .toLower();
+        rel.ended = relObj.value(QStringLiteral("ended")).toBool(false);
+        if (!rel.mbid.isEmpty() || !rel.name.isEmpty()) {
+            info.relations.append(rel);
+        }
+    }
+
     info.found = !info.mbid.isEmpty() || !info.name.isEmpty();
     if (!info.found) info.error = QStringLiteral("Артист не найден");
     return info;
