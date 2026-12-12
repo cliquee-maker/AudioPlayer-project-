@@ -32,11 +32,22 @@ struct MbArtistMatch {
     QString country;
 };
 
+struct MbArtistRelation {
+    QString mbid;
+    QString name;
+    QString artistType;  // e.g. "Group", "Person"
+    QString type;        // normalized lowercase: "member of band", "subgroup", "collaboration", "founder", "is person"
+    QString direction;   // normalized lowercase: "forward" or "backward"
+    bool ended = false;
+};
+
 struct MbArtistInfo {
     QString mbid;
     QString name;
+    QString type;
     QStringList genres;  // канонические жанры в нижнем регистре
     QStringList tags;    // fallback, если genres пуст
+    QList<MbArtistRelation> relations;
     bool found = false;
     QString error;
 

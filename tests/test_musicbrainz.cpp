@@ -130,6 +130,7 @@ private slots:
     void normalizeTagListLowercasesAndDedupes();
     void parseArtistMatches();
     void artistInfoPrefersGenresThenFallsBackToTags();
+    void parseArtistInfoExtractsTypeAndArtistRelations();
     void parseRecordingInfoAndMatches();
     void parseReleaseGroups();
     void searchArtistFiltersByMinScore();
@@ -158,7 +159,7 @@ void TestMusicBrainz::urlBuildersSetPathAndQuery() {
     QCOMPARE(info.path(), QStringLiteral("/ws/2/artist/abc"));
     QCOMPARE(QUrlQuery(info).queryItemValue(QStringLiteral("inc"),
                                             QUrl::FullyDecoded),
-             QStringLiteral("genres+tags+url-rels"));
+             QStringLiteral("genres+tags+url-rels+artist-rels"));
 
     const QUrl recording =
         MusicBrainzClient::recordingInfoUrl(base, QStringLiteral("rec"));
@@ -222,6 +223,53 @@ void TestMusicBrainz::artistInfoPrefersGenresThenFallsBackToTags() {
         MusicBrainzClient::parseArtistInfo(QByteArrayLiteral("not json"));
     QVERIFY(!broken.found);
     QVERIFY(!broken.error.isEmpty());
+}
+
+void TestMusicBrainz::parseArtistInfoExtractsTypeAndArtistRelations() {
+    const QByteArray payload = QByteArrayLiteral(R"({
+        "id": "band-1",
+        "name": "Radiohead",
+        "type": "Group",
+        "genres": [{"name": "alternative rock"}],
+        "relations": [
+            {
+                "type": "official homepage",
+                "direction": "forward",
+                "url": {"resource": "https://radiohead.com"}
+            },
+            {
+                "type": "Member of Band",
+                "direction": "Backward",
+                "ended": false,
+                "artist": {"id": "person-1", "name": "Thom Yorke", "type": "Person"}
+            },
+            {
+                "type": "Subgroup",
+                "direction": "Forward",
+                "ended": true,
+                "artist": {"id": "sub-1", "name": "Side Subgroup", "type": "Group"}
+            }
+        ]
+    })");
+
+    const MbArtistInfo info = MusicBrainzClient::parseArtistInfo(payload);
+    QVERIFY(info.found);
+    QCOMPARE(info.type, QStringLiteral("Group"));
+    QCOMPARE(info.relations.size(), 2);
+
+    QCOMPARE(info.relations.at(0).mbid, QStringLiteral("person-1"));
+    QCOMPARE(info.relations.at(0).name, QStringLiteral("Thom Yorke"));
+    QCOMPARE(info.relations.at(0).artistType, QStringLiteral("Person"));
+    QCOMPARE(info.relations.at(0).type, QStringLiteral("member of band"));
+    QCOMPARE(info.relations.at(0).direction, QStringLiteral("backward"));
+    QCOMPARE(info.relations.at(0).ended, false);
+
+    QCOMPARE(info.relations.at(1).mbid, QStringLiteral("sub-1"));
+    QCOMPARE(info.relations.at(1).name, QStringLiteral("Side Subgroup"));
+    QCOMPARE(info.relations.at(1).artistType, QStringLiteral("Group"));
+    QCOMPARE(info.relations.at(1).type, QStringLiteral("subgroup"));
+    QCOMPARE(info.relations.at(1).direction, QStringLiteral("forward"));
+    QCOMPARE(info.relations.at(1).ended, true);
 }
 
 void TestMusicBrainz::parseRecordingInfoAndMatches() {

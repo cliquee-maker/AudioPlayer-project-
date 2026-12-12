@@ -167,6 +167,8 @@ add_library(services STATIC
     src/api/RateLimiter.cpp
     src/api/ApiCache.cpp
     src/api/MusicBrainzClient.cpp
+    src/api/ListenBrainzClient.cpp
+    src/api/ExternalDiscoveryService.cpp
     src/lyrics/LrclibClient.cpp
     src/lyrics/LyricsCache.cpp
     src/lyrics/LyricsService.cpp
@@ -175,6 +177,8 @@ add_library(services STATIC
     include/api/RateLimiter.hpp
     include/api/ApiCache.hpp
     include/api/MusicBrainzClient.hpp
+    include/api/ListenBrainzClient.hpp
+    include/api/ExternalDiscoveryService.hpp
     include/lyrics/LyricsTypes.hpp
     include/lyrics/LrclibClient.hpp
     include/lyrics/LyricsCache.hpp

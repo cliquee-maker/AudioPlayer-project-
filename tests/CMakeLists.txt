@@ -38,6 +38,10 @@ add_executable(test_musicbrainz test_musicbrainz.cpp)
 target_link_libraries(test_musicbrainz PRIVATE services Qt6::Test)
 add_test(NAME test_musicbrainz COMMAND test_musicbrainz)
 
+add_executable(test_listenbrainz test_listenbrainz.cpp)
+target_link_libraries(test_listenbrainz PRIVATE services Qt6::Test)
+add_test(NAME test_listenbrainz COMMAND test_listenbrainz)
+
 add_executable(tst_playlist test_playlist.cpp)
 target_link_libraries(tst_playlist PRIVATE library Qt6::Test)
 add_test(NAME playlist COMMAND tst_playlist)

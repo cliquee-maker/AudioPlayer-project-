@@ -8,6 +8,7 @@
 
 #include "api/ApiCache.hpp"
 #include "api/HttpClient.hpp"
+#include "api/ListenBrainzClient.hpp"
 #include "api/MusicBrainzClient.hpp"
 #include "api/RateLimiter.hpp"
 #include "audio/AudioEngine.hpp"
@@ -94,14 +95,18 @@ int main(int argc, char* argv[]) {
     library.scan(AUDIOPLAYER_ASSETS_DIR "/music");
 
     LyricsService lyricsService;
-    HttpClient apiHttp;
+    HttpClient mbHttp;
+    HttpClient lbHttp;
     RateLimiter mbLimiter(RateLimiter::kMusicBrainzIntervalMs);
+    RateLimiter lbLimiter(RateLimiter::kListenBrainzIntervalMs);
     ApiCache apiCache;
     apiCache.pruneExpired();
-    MusicBrainzClient musicBrainz(&apiHttp, &mbLimiter, &apiCache);
+    MusicBrainzClient musicBrainz(&mbHttp, &mbLimiter, &apiCache);
+    ListenBrainzClient listenBrainz(&lbHttp, &lbLimiter, &apiCache);
 
     MainWindow window(engine, library, playlist, playlistStore, stats,
-                      &lyricsService, &musicBrainz);
+                      &lyricsService, &musicBrainz, &listenBrainz,
+                      &recommendations);
 
     // MainWindow успевает просканировать сохранённую папку пользователя;
     // обновляем полки сразу, только если папок ещё нет или прошло >= 2 часов.
