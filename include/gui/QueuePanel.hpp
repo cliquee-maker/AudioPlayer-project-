@@ -4,6 +4,7 @@
 
 class Playlist;
 class QContextMenuEvent;
+class QEvent;
 class QLabel;
 class QListWidget;
 class QPoint;
@@ -22,6 +23,7 @@ signals:
 
 protected:
     void contextMenuEvent(QContextMenuEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
     void showCollapseMenu(const QPoint& globalPos);

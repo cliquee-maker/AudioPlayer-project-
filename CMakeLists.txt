@@ -194,6 +194,7 @@ target_link_libraries(services PUBLIC
 # library/ и stats/ живут в таргете library, чтобы не дублировать moc.
 add_library(gui STATIC
     src/gui/AlbumCoverWidget.cpp
+    src/gui/AppTranslator.cpp
     src/gui/ControlPanel.cpp
     src/gui/LibraryModel.cpp
     src/gui/LibraryPanel.cpp
@@ -209,6 +210,7 @@ add_library(gui STATIC
     # Заголовки лежат в include/gui/, а не рядом с .cpp — перечисляем явно,
     # иначе AUTOMOC их не найдёт и не будет vtable (Q_OBJECT).
     include/gui/AlbumCoverWidget.hpp
+    include/gui/AppTranslator.hpp
     include/gui/ControlPanel.hpp
     include/gui/LibraryModel.hpp
     include/gui/LibraryPanel.hpp

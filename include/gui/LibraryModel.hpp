@@ -19,6 +19,7 @@ public:
     explicit LibraryModel(MusicLibrary& library, QObject* parent = nullptr);
 
     void setTracks(std::vector<Track> tracks);
+    void refreshHeaders();
 
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     int columnCount(const QModelIndex& parent = QModelIndex()) const override;

@@ -1,8 +1,10 @@
 #pragma once
 
+#include "lyrics/LyricsTypes.hpp"
+
 #include <QWidget>
 
-struct LyricsResult;
+class QEvent;
 class QTextEdit;
 
 // Правая область: текст текущей песни (LRCLIB).
@@ -18,6 +20,15 @@ public:
 signals:
     void collapseRequested();
 
+protected:
+    void changeEvent(QEvent* event) override;
+
 private:
+    enum class State { Empty, Loading, Result };
+
+    void updateDisplay();
+
     QTextEdit* text_;
+    State state_ = State::Empty;
+    LyricsResult lastResult_;
 };

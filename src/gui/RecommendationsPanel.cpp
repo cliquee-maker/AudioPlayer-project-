@@ -7,6 +7,8 @@
 
 #include <QAbstractItemView>
 #include <QAction>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QFont>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -28,6 +30,12 @@
 #include <vector>
 
 namespace {
+
+QString displayFolderName(const QString& name) {
+    const QString translated = QCoreApplication::translate(
+        "RecommendationsPanel", name.toUtf8().constData());
+    return translated.isEmpty() ? name : translated;
+}
 
 QToolButton* makeFolderCard(const QString& title, const QString& hint, QWidget* parent) {
     auto* card = new QToolButton(parent);
@@ -200,12 +208,40 @@ RecommendationsPanel::RecommendationsPanel(PlaylistStore& store, QWidget* parent
     root->addWidget(pages_);
 
     connect(&store_, &PlaylistStore::changed, this, &RecommendationsPanel::refresh);
+
+    retranslateUi_ = [this, title, backButton, subtitle, apiCaption, refreshApiButton,
+                      backToFoldersButton] {
+        title->setText(tr("Рекомендации"));
+        backButton->setText(tr("К каталогу"));
+        subtitle->setText(tr("Папки собраны по вашим локальным файлам"));
+        apiCaption->setText(tr("Рекомендации из API"));
+        refreshApiButton->setText(tr("Обновить"));
+        if (!hasCustomApiText_) {
+            apiText_->setPlainText(
+                tr("Нажмите «Обновить» или откройте раздел, чтобы загрузить "
+                   "рекомендации из MusicBrainz."));
+        }
+        playButton_->setText(tr("Играть"));
+        backToFoldersButton->setText(tr("К папкам"));
+        emptyLabel_->setText(tr("В этой папке пока нет треков"));
+    };
+
     // ensureRecommended() вызывается до создания окна — начальные четыре
     // записи сигнала уже не пришлют, поэтому строим карточки сразу.
     refresh();
 }
 
+void RecommendationsPanel::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::LanguageChange && retranslateUi_) {
+        retranslateUi_();
+        model_->refreshHeaders();
+        refresh();
+    }
+    QWidget::changeEvent(event);
+}
+
 void RecommendationsPanel::setApiText(const QString& text) {
+    hasCustomApiText_ = true;
     apiText_->setPlainText(text);
 }
 
@@ -217,11 +253,12 @@ void RecommendationsPanel::refresh() {
 
     for (const PlaylistStore::Entry& entry : store_.playlists()) {
         if (entry.kind != PlaylistStore::Kind::Recommendation) continue;
+        const QString shownName = displayFolderName(entry.name);
         auto* card = makeFolderCard(
-            entry.name, tr("Треков: %1").arg(entry.playlist->size()), overviewPage_);
+            shownName, tr("Треков: %1").arg(entry.playlist->size()), overviewPage_);
         card->setObjectName(QStringLiteral("recommendationCard"));
         card->setProperty("folderName", entry.name);
-        card->setToolTip(tr("Открыть подборку «%1»").arg(entry.name));
+        card->setToolTip(tr("Открыть подборку «%1»").arg(shownName));
         connect(card, &QToolButton::clicked, this, [this, name = entry.name] {
             openFolder(name);
         });
@@ -262,7 +299,7 @@ void RecommendationsPanel::refreshTracks() {
         for (int i = 0; i < entry->playlist->size(); ++i) {
             tracks.push_back(entry->playlist->at(i));
         }
-        folderTitle_->setText(entry->name);
+        folderTitle_->setText(displayFolderName(entry->name));
         folderCount_->setText(tr("Треков: %1").arg(entry->playlist->size()));
     } else {
         folderTitle_->clear();

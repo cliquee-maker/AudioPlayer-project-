@@ -11,6 +11,7 @@
 #include "api/MusicBrainzClient.hpp"
 #include "api/RateLimiter.hpp"
 #include "audio/AudioEngine.hpp"
+#include "gui/AppTranslator.hpp"
 #include "gui/MainWindow.hpp"
 #include "library/MusicLibrary.hpp"
 #include "library/Playlist.hpp"
@@ -27,6 +28,9 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("AudioPlayer"));
     app.setApplicationName(QStringLiteral("LOCAL AUDIO PLAYER"));
+    AppTranslator::apply(
+        QSettings().value(QStringLiteral("personalization/language"), QStringLiteral("ru"))
+            .toString());
 
     AudioEngine engine;
     MusicLibrary library;

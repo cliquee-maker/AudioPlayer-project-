@@ -5,6 +5,7 @@
 
 #include <QAction>
 #include <QContextMenuEvent>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
@@ -101,6 +102,17 @@ QueuePanel::QueuePanel(Playlist& playlist, QWidget* parent)
 void QueuePanel::contextMenuEvent(QContextMenuEvent* event) {
     showCollapseMenu(event->globalPos());
     event->accept();
+}
+
+void QueuePanel::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::LanguageChange) {
+        emptyLabel_->setText(tr("Очередь пуста"));
+        upButton_->setToolTip(tr("Выше"));
+        downButton_->setToolTip(tr("Ниже"));
+        removeButton_->setText(tr("Удалить"));
+        removeButton_->setToolTip(tr("Убрать из очереди"));
+    }
+    QWidget::changeEvent(event);
 }
 
 void QueuePanel::refresh() {

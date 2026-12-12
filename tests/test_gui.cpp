@@ -3,6 +3,7 @@
 #include "api/MusicBrainzClient.hpp"
 #include "audio/AudioEngine.hpp"
 #include "db/Database.hpp"
+#include "gui/AppTranslator.hpp"
 #include "gui/ControlPanel.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/MainWindow.hpp"
@@ -29,6 +30,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
+#include <QMenuBar>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
@@ -210,6 +212,7 @@ private slots:
     void shuffleAutoAdvanceStopsAtEnd();
     void lyricsServiceUpdatesLyricsPanel();
     void musicBrainzUpdatesRecommendationsApiText();
+    void languageSwitchTranslatesUiAndPersists();
 };
 
 // Библиотека и MainWindow читают QSettings: в тестовом режиме они не должны
@@ -219,6 +222,7 @@ void GuiTest::initTestCase() {
     QCoreApplication::setOrganizationName(QStringLiteral("AudioPlayerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("GuiTests"));
     QSettings().clear();
+    AppTranslator::apply(QStringLiteral("ru"));
 }
 
 void GuiTest::queueShowsAndEditsPlaylist() {
@@ -855,6 +859,78 @@ void GuiTest::musicBrainzUpdatesRecommendationsApiText() {
     QVERIFY(text.contains(QStringLiteral("Portishead")));
     QVERIFY(text.contains(QStringLiteral("trip hop")));
     QVERIFY(!text.contains(QStringLiteral("Dummy")));
+}
+
+void GuiTest::languageSwitchTranslatesUiAndPersists() {
+    QSettings().clear();
+    MusicLibrary library;
+    Playlist queue;
+    PlaylistStore store;
+    store.ensureRecommended();
+    AudioEngine engine;
+    ListeningStats stats;
+
+    MainWindow window(engine, library, queue, store, stats);
+
+    auto* enAction = window.findChild<QAction*>(QStringLiteral("languageEnAction"));
+    auto* ruAction = window.findChild<QAction*>(QStringLiteral("languageRuAction"));
+    QVERIFY(enAction != nullptr);
+    QVERIFY(ruAction != nullptr);
+    QVERIFY(ruAction->isChecked());
+
+    const auto menuTitles = [&window] {
+        QStringList titles;
+        for (QAction* action : window.menuBar()->actions()) {
+            titles << action->text();
+        }
+        return titles;
+    };
+
+    enAction->trigger();
+    QCOMPARE(QSettings().value(QStringLiteral("personalization/language")).toString(),
+             QStringLiteral("en"));
+    QCOMPARE(menuTitles(),
+             QStringList({QStringLiteral("Music"), QStringLiteral("Playlist"),
+                          QStringLiteral("Tools"), QStringLiteral("Personalization"),
+                          QStringLiteral("Help")}));
+
+    auto* queueEmpty = window.findChild<QLabel*>(QStringLiteral("queueEmptyLabel"));
+    QVERIFY(queueEmpty != nullptr);
+    QCOMPARE(queueEmpty->text(), QStringLiteral("Queue is empty"));
+
+    auto* recsPanel = window.findChild<RecommendationsPanel*>();
+    QVERIFY(recsPanel != nullptr);
+    bool foundSimilarCard = false;
+    for (QToolButton* card :
+         recsPanel->findChildren<QToolButton*>(QStringLiteral("recommendationCard"))) {
+        if (card->text().contains(QStringLiteral("Similar to favorites")) &&
+            card->text().contains(QStringLiteral("Tracks: 0"))) {
+            foundSimilarCard = true;
+            break;
+        }
+    }
+    QVERIFY(foundSimilarCard);
+
+    auto* libraryPanel = window.findChild<LibraryPanel*>();
+    QVERIFY(libraryPanel != nullptr);
+    auto* libraryView = libraryPanel->findChild<QTableView*>();
+    QVERIFY(libraryView != nullptr);
+    QCOMPARE(libraryView->model()->headerData(1, Qt::Horizontal).toString(),
+             QStringLiteral("Title"));
+    QCOMPARE(libraryView->model()->headerData(2, Qt::Horizontal).toString(),
+             QStringLiteral("Artist"));
+
+    auto* playPlaylistBtn =
+        window.findChild<QPushButton*>(QStringLiteral("playPlaylistButton"));
+    QVERIFY(playPlaylistBtn != nullptr);
+    QCOMPARE(playPlaylistBtn->text(), QStringLiteral("Play"));
+
+    ruAction->trigger();
+    QCOMPARE(QSettings().value(QStringLiteral("personalization/language")).toString(),
+             QStringLiteral("ru"));
+    QVERIFY(menuTitles().contains(QStringLiteral("Музыка")));
+    QVERIFY(menuTitles().contains(QStringLiteral("Персонализация")));
+    QCOMPARE(queueEmpty->text(), QStringLiteral("Очередь пуста"));
 }
 
 QTEST_MAIN(GuiTest)

@@ -5,6 +5,7 @@
 
 class AudioEngine;
 class Playlist;
+class QEvent;
 class QLabel;
 class QSlider;
 class QToolButton;
@@ -27,6 +28,9 @@ public slots:
 
 signals:
     void nextEffectRequested();
+
+protected:
+    void changeEvent(QEvent* event) override;
 
 private slots:
     void onStateChanged(bool playing);
@@ -54,6 +58,7 @@ private:
     QSlider* seekSlider_;
     VolumeDial* volumeDial_;
     QSlider* volumeSlider_;
+    QLabel* volumeLabel_;
     QLabel* timeLabel_;
     bool muted_ = false;
     int volumeBeforeMute_ = 100;

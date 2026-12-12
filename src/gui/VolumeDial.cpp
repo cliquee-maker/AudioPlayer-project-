@@ -1,5 +1,6 @@
 #include "gui/VolumeDial.hpp"
 
+#include <QEvent>
 #include <QKeyEvent>
 #include <QLinearGradient>
 #include <QMouseEvent>
@@ -32,6 +33,13 @@ VolumeDial::VolumeDial(QWidget* parent) : QWidget(parent) {
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     setAccessibleName(tr("Громкость"));
     setCursor(Qt::PointingHandCursor);
+}
+
+void VolumeDial::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::LanguageChange) {
+        setAccessibleName(tr("Громкость"));
+    }
+    QWidget::changeEvent(event);
 }
 
 int VolumeDial::value() const {

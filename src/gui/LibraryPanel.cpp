@@ -6,6 +6,7 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QDir>
+#include <QEvent>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -150,12 +151,30 @@ LibraryPanel::LibraryPanel(MusicLibrary& library, QWidget* parent)
     const QString saved = settings.value(kFolderKey).toString();
     if (!saved.isEmpty() &&
         std::filesystem::is_directory(std::filesystem::u8path(saved.toStdString()))) {
+        hasCustomFolder_ = true;
         folderLabel_->setText(saved);
         library_.scan(std::filesystem::u8path(saved.toStdString()));
     } else if (!library_.tracks().empty()) {
         folderLabel_->setText(tr("Треков в библиотеке: %1")
                                   .arg(static_cast<qint64>(library_.tracks().size())));
     }
+}
+
+void LibraryPanel::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::LanguageChange) {
+        search_->setPlaceholderText(tr("Поиск по названию…"));
+        model_->refreshHeaders();
+        if (!hasCustomFolder_) {
+            if (library_.tracks().empty()) {
+                folderLabel_->setText(tr("Папка не выбрана"));
+            } else {
+                folderLabel_->setText(
+                    tr("Треков в библиотеке: %1")
+                        .arg(static_cast<qint64>(library_.tracks().size())));
+            }
+        }
+    }
+    QWidget::changeEvent(event);
 }
 
 std::vector<Track> LibraryPanel::tracksFrom(int sourceRow) const {
@@ -188,6 +207,7 @@ void LibraryPanel::chooseFolder() {
     if (dir.isEmpty()) return;
 
     settings.setValue(kFolderKey, dir);
+    hasCustomFolder_ = true;
     folderLabel_->setText(dir);
     library_.scan(std::filesystem::u8path(dir.toStdString()));
 }

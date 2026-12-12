@@ -3,8 +3,11 @@
 #include <QString>
 #include <QWidget>
 
+#include <functional>
+
 class LibraryModel;
 class PlaylistStore;
+class QEvent;
 class QHBoxLayout;
 class QLabel;
 class QPushButton;
@@ -28,6 +31,9 @@ signals:
     void trackQueueRequested(const QString& name, int trackIndex);
     void apiRefreshRequested();
 
+protected:
+    void changeEvent(QEvent* event) override;
+
 private:
     void refresh();
     void openFolder(const QString& name);
@@ -47,4 +53,6 @@ private:
     LibraryModel* model_;
     QTableView* view_;
     QLabel* emptyLabel_;
+    bool hasCustomApiText_ = false;
+    std::function<void()> retranslateUi_;
 };
