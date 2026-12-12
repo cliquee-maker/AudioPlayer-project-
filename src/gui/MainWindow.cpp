@@ -6,6 +6,9 @@
 #include "gui/ControlPanel.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
+#ifdef AUDIOPLAYER_HAS_MPRIS
+#include "gui/MprisController.hpp"
+#endif
 #include "gui/PlaylistsPanel.hpp"
 #include "gui/QueuePanel.hpp"
 #include "gui/RecommendationsPanel.hpp"
@@ -35,6 +38,7 @@
 #include <QPointer>
 #include <QSet>
 #include <QSettings>
+#include <QShortcut>
 #include <QSpacerItem>
 #include <QStackedWidget>
 #include <QStyle>
@@ -128,12 +132,15 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
 
     auto* prevAction = musicMenu->addAction(tr("Предыдущий трек"));
     prevAction->setIcon(style()->standardIcon(QStyle::SP_MediaSkipBackward));
-    prevAction->setShortcut(QKeySequence(QStringLiteral("F5")));
+    prevAction->setShortcuts(
+        {QKeySequence(QStringLiteral("F5")), QKeySequence(Qt::Key_MediaPrevious)});
     connect(prevAction, &QAction::triggered, control_, &ControlPanel::prev);
 
     auto* playAction = musicMenu->addAction(tr("Играть"));
     playAction->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
-    playAction->setShortcut(QKeySequence(QStringLiteral("F6")));
+    playAction->setShortcuts(
+        {QKeySequence(QStringLiteral("F6")),
+         QKeySequence(Qt::Key_MediaTogglePlayPause)});
     connect(playAction, &QAction::triggered, this, [this] {
         if (engine_.isPlaying()) {
             engine_.pause();
@@ -149,13 +156,25 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
 
     auto* stopAction = musicMenu->addAction(tr("Стоп"));
     stopAction->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
-    stopAction->setShortcut(QKeySequence(QStringLiteral("F7")));
+    stopAction->setShortcuts(
+        {QKeySequence(QStringLiteral("F7")), QKeySequence(Qt::Key_MediaStop)});
     connect(stopAction, &QAction::triggered, &engine_, &AudioEngine::stop);
 
     auto* nextAction = musicMenu->addAction(tr("Следующий трек"));
     nextAction->setIcon(style()->standardIcon(QStyle::SP_MediaSkipForward));
-    nextAction->setShortcut(QKeySequence(QStringLiteral("F8")));
+    nextAction->setShortcuts(
+        {QKeySequence(QStringLiteral("F8")), QKeySequence(Qt::Key_MediaNext)});
     connect(nextAction, &QAction::triggered, control_, &ControlPanel::next);
+
+    auto* mediaPlayShortcut = new QShortcut(QKeySequence(Qt::Key_MediaPlay), this);
+    connect(mediaPlayShortcut, &QShortcut::activated, this, [this] {
+        if (playlist_.currentIndex() < 0 && playlist_.size() > 0) {
+            playlist_.setCurrentIndex(0);
+        }
+        engine_.play();
+    });
+    auto* mediaPauseShortcut = new QShortcut(QKeySequence(Qt::Key_MediaPause), this);
+    connect(mediaPauseShortcut, &QShortcut::activated, &engine_, &AudioEngine::pause);
 
     musicMenu->addSeparator();
 
@@ -520,6 +539,19 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
             });
 
     openTrack(playlist_.currentIndex());
+
+#ifdef AUDIOPLAYER_HAS_MPRIS
+    auto* mpris = new MprisController(engine_, playlist_, this);
+    connect(mpris, &MprisController::nextRequested, control_, &ControlPanel::next);
+    connect(mpris, &MprisController::previousRequested, control_, &ControlPanel::prev);
+    connect(mpris, &MprisController::raiseRequested, this, [this] {
+        show();
+        raise();
+        activateWindow();
+    });
+    connect(mpris, &MprisController::quitRequested, this, &QWidget::close);
+    mpris->registerOnSessionBus();
+#endif
 
     if (lyrics_ != nullptr) {
         connect(lyrics_, &LyricsService::lyricsLoading, lyricsPanel,

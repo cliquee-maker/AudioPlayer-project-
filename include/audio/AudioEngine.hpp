@@ -9,16 +9,22 @@
 
 #include <QObject>
 #include <QString>
+#include <QUrl>
 
 #include <filesystem>
 #include <vector>
 
 class QAudioOutput;
+class QMediaDevices;
 class QMediaPlayer;
+class QTimer;
 
 class AudioEngine : public QObject {
     Q_OBJECT
 public:
+    enum class PlaybackState { Stopped, Playing, Paused };
+    Q_ENUM(PlaybackState)
+
     explicit AudioEngine(QObject* parent = nullptr);
     ~AudioEngine() override = default;
 
@@ -36,6 +42,7 @@ public:
     float volume() const;
 
     bool isPlaying() const;
+    PlaybackState playbackState() const;
 
     qint64 positionMs() const;
     qint64 durationMs() const;
@@ -48,13 +55,32 @@ signals:
     void positionChanged(qint64 ms);
     void durationChanged(qint64 ms);
     void stateChanged(bool playing);
+    void playbackStateChanged(AudioEngine::PlaybackState state);
+    void volumeChanged(float volume);
+    void seeked(qint64 positionMs);
     void mediaFinished();
     // Файл не декодируется / нет аудиоустройства — текст ошибки от Qt.
     void errorOccurred(const QString& message);
 
 private:
+    void onAudioOutputsChanged();
+    void applyDefaultAudioOutput(bool force = false);
+    void finishPendingRestore();
+    void cancelPendingRestore();
+
     QMediaPlayer* player_ = nullptr;  // декодирование и транспорт (play/pause/seek)
     QAudioOutput* output_ = nullptr;  // звуковое устройство и громкость
+    QMediaDevices* mediaDevices_ = nullptr;
+    QTimer* outputSyncTimer_ = nullptr;
     float volume_ = 100.0f;           // громкость в шкале UI (0..100)
     std::vector<float> spectrum_;     // пока пустой — FFT подключим позже
+    bool userWantsPlaying_ = false;
+    bool rebindingOutput_ = false;
+    bool hasPendingRestore_ = false;
+    qint64 pendingRestorePositionMs_ = -1;
+    PlaybackState pendingResumeState_ = PlaybackState::Stopped;
+    QUrl savedRebindSource_;
+    qint64 savedRebindPosMs_ = -1;
+    PlaybackState savedRebindState_ = PlaybackState::Stopped;
+    bool hasSavedRebind_ = false;
 };

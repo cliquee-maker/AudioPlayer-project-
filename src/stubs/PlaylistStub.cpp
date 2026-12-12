@@ -111,7 +111,9 @@ Playlist::Repeat Playlist::repeat() const {
 }
 
 void Playlist::setRepeat(Repeat mode) {
+    if (repeat_ == mode) return;
     repeat_ = mode;
+    emit repeatChanged(repeat_);
 }
 
 bool Playlist::shuffle() const {

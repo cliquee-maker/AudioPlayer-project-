@@ -173,7 +173,11 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     connect(&playlist_, &Playlist::changed, this, [this] {
         history_.clear();
         lastIndex_ = playlist_.currentIndex();
+        const QSignalBlocker blocker(shuffleBtn_);
+        shuffleBtn_->setChecked(playlist_.shuffle());
     });
+    connect(&playlist_, &Playlist::repeatChanged, this,
+            &ControlPanel::refreshRepeatButton);
     connect(&playlist_, &Playlist::currentChanged, this, [this](int index) {
         if (navigatingHistory_) return;
         if (playlist_.shuffle() && lastIndex_ >= 0 && index != lastIndex_) {
@@ -186,6 +190,16 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     connect(&engine_, &AudioEngine::positionChanged, this, &ControlPanel::onPositionChanged);
     connect(&engine_, &AudioEngine::durationChanged, this, &ControlPanel::onDurationChanged);
     connect(&engine_, &AudioEngine::stateChanged, this, &ControlPanel::onStateChanged);
+    connect(&engine_, &AudioEngine::volumeChanged, this, [this](float volume) {
+        const int intVol = qRound(volume);
+        const QSignalBlocker dialBlocker(volumeDial_);
+        const QSignalBlocker sliderBlocker(volumeSlider_);
+        volumeDial_->setValue(intVol);
+        volumeSlider_->setValue(intVol);
+        const QString tip = tr("Громкость: %1%").arg(intVol);
+        volumeDial_->setToolTip(tip);
+        volumeSlider_->setToolTip(tip);
+    });
     connect(&engine_, &AudioEngine::mediaFinished, this, &ControlPanel::handleMediaFinished);
 
     refreshRepeatButton();
