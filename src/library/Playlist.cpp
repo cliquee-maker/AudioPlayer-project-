@@ -2,12 +2,67 @@
 
 #include "library/Track.hpp"
 
+#include <nlohmann/json.hpp>
+
+#include <QByteArray>
+#include <QFile>
 #include <QRandomGenerator>
+#include <QSaveFile>
+#include <QString>
 
+#include <exception>
+#include <string>
 #include <utility>
+#include <vector>
 
-// Временная заглушка вместо src/library/Playlist.cpp — данные живут в памяти,
-// save()/load() вернут false, пока не будет формат .plst на nlohmann.
+namespace {
+
+using json = nlohmann::json;
+
+const char* repeatToString(Playlist::Repeat mode) {
+    switch (mode) {
+    case Playlist::Repeat::Off: return "off";
+    case Playlist::Repeat::Track: return "track";
+    case Playlist::Repeat::Playlist: return "playlist";
+    }
+    return "off";
+}
+
+bool repeatFromString(const std::string& value, Playlist::Repeat& out) {
+    if (value == "off") {
+        out = Playlist::Repeat::Off;
+        return true;
+    }
+    if (value == "track") {
+        out = Playlist::Repeat::Track;
+        return true;
+    }
+    if (value == "playlist") {
+        out = Playlist::Repeat::Playlist;
+        return true;
+    }
+    return false;
+}
+
+json trackToJson(const Track& track) {
+    json item;
+    item["path"] = track.path.u8string();
+    item["title"] = track.title.toStdString();
+    item["artist"] = track.artist.toStdString();
+    item["album"] = track.album.toStdString();
+    item["trackNumber"] = track.trackNumber;
+    item["durationMs"] = track.durationMs;
+    if (!track.coverData.isEmpty()) {
+        item["coverData"] = track.coverData.toBase64().toStdString();
+    }
+    return item;
+}
+
+QString jsonString(const json& item, const char* key) {
+    return QString::fromStdString(item.at(key).get<std::string>());
+}
+
+}  // namespace
 
 Playlist::Playlist(QObject* parent) : QObject(parent) {}
 
@@ -142,8 +197,10 @@ void Playlist::shuffleFrom(int start) {
     if (size - start < 2) return;
     for (int i = start; i < size; ++i) {
         const int j = start + QRandomGenerator::global()->bounded(size - start);
-        if (i != j) std::swap(tracks_[static_cast<std::size_t>(i)],
-                              tracks_[static_cast<std::size_t>(j)]);
+        if (i != j) {
+            std::swap(tracks_[static_cast<std::size_t>(i)],
+                      tracks_[static_cast<std::size_t>(j)]);
+        }
     }
 }
 
@@ -179,10 +236,86 @@ void Playlist::setShuffle(bool on) {
     if (before != currentIndex_) emit currentChanged(currentIndex_);
 }
 
-bool Playlist::save(const std::filesystem::path&) const {
-    return false;
+bool Playlist::save(const std::filesystem::path& file) const {
+    const std::vector<Track>& source =
+        (shuffle_ && !originalTracks_.empty()) ? originalTracks_ : tracks_;
+
+    json document;
+    document["repeat"] = repeatToString(repeat_);
+    document["shuffle"] = shuffle_;
+    document["tracks"] = json::array();
+    for (const Track& track : source) {
+        document["tracks"].push_back(trackToJson(track));
+    }
+
+    QSaveFile output(QString::fromStdString(file.u8string()));
+    if (!output.open(QIODevice::WriteOnly)) return false;
+    const QByteArray data = QByteArray::fromStdString(document.dump(2));
+    if (output.write(data) != data.size()) return false;
+    return output.commit();
 }
 
-bool Playlist::load(const std::filesystem::path&) {
-    return false;
+bool Playlist::load(const std::filesystem::path& file) {
+    QFile input(QString::fromStdString(file.u8string()));
+    if (!input.open(QIODevice::ReadOnly)) return false;
+    const QByteArray data = input.readAll();
+
+    std::vector<Track> loadedTracks;
+    Repeat loadedRepeat = Repeat::Off;
+    bool loadedShuffle = false;
+
+    try {
+        const json document = json::parse(data.toStdString());
+        if (!document.is_object()) return false;
+
+        if (document.contains("repeat")) {
+            if (!repeatFromString(document.at("repeat").get<std::string>(), loadedRepeat)) {
+                return false;
+            }
+        }
+        if (document.contains("shuffle")) {
+            loadedShuffle = document.at("shuffle").get<bool>();
+        }
+
+        const json& list = document.at("tracks");
+        if (!list.is_array()) return false;
+        loadedTracks.reserve(list.size());
+        for (const json& item : list) {
+            if (!item.is_object()) return false;
+            Track track;
+            track.path = std::filesystem::u8path(item.at("path").get<std::string>());
+            track.title = item.contains("title") ? jsonString(item, "title") : QString();
+            track.artist = item.contains("artist") ? jsonString(item, "artist") : QString();
+            track.album = item.contains("album") ? jsonString(item, "album") : QString();
+            track.trackNumber = item.value("trackNumber", 0);
+            track.durationMs = item.value("durationMs", qint64{0});
+            if (item.contains("coverData")) {
+                track.coverData = QByteArray::fromBase64(
+                    QByteArray::fromStdString(item.at("coverData").get<std::string>()));
+            }
+            loadedTracks.push_back(std::move(track));
+        }
+    } catch (const std::exception&) {
+        return false;
+    }
+
+    const int beforeIndex = currentIndex_;
+    const Repeat beforeRepeat = repeat_;
+
+    tracks_ = std::move(loadedTracks);
+    shuffle_ = loadedShuffle;
+    if (shuffle_) {
+        originalTracks_ = tracks_;
+    } else {
+        originalTracks_.clear();
+    }
+    repeat_ = loadedRepeat;
+    currentIndex_ = tracks_.empty() ? -1 : 0;
+
+    if (repeat_ != beforeRepeat) emit repeatChanged(repeat_);
+    emit changed();
+    if (currentIndex_ != beforeIndex || currentIndex_ >= 0) {
+        emit currentChanged(currentIndex_);
+    }
+    return true;
 }

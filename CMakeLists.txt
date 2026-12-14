@@ -131,8 +131,8 @@ target_link_libraries(audio PUBLIC Qt6::Core Qt6::Multimedia)
 # Вынесена из app в отдельный таргет, чтобы тесты линковались с той же
 # реализацией, что и приложение. Заголовки с Q_OBJECT перечислены здесь,
 # чтобы AUTOMOC генерировал метаобъекты ровно один раз.
-# MusicLibrary/ListeningStats здесь настоящие; Playlist пока из src/stubs.
 add_library(library STATIC
+    src/library/Playlist.cpp
     src/library/PlaylistStore.cpp
     src/library/MusicLibrary.cpp
     src/db/Database.cpp
@@ -141,7 +141,6 @@ add_library(library STATIC
     src/stats/PlaybackTracker.cpp
     src/recommend/RecommendationEngine.cpp
     src/recommend/RecommendationService.cpp
-    src/stubs/PlaylistStub.cpp
     include/library/Track.hpp
     include/library/MusicLibrary.hpp
     include/library/Playlist.hpp
@@ -203,6 +202,7 @@ add_library(gui STATIC
     src/gui/AlbumCoverWidget.cpp
     src/gui/AppTranslator.cpp
     src/gui/ControlPanel.cpp
+    src/gui/DiscoveryFormatter.cpp
     src/gui/LibraryModel.cpp
     src/gui/LibraryPanel.cpp
     src/gui/MainWindow.cpp
@@ -219,6 +219,7 @@ add_library(gui STATIC
     include/gui/AlbumCoverWidget.hpp
     include/gui/AppTranslator.hpp
     include/gui/ControlPanel.hpp
+    include/gui/DiscoveryFormatter.hpp
     include/gui/LibraryModel.hpp
     include/gui/LibraryPanel.hpp
     include/gui/MainWindow.hpp

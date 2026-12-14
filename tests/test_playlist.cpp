@@ -1,6 +1,9 @@
 #include "library/Playlist.hpp"
 
+#include <QDir>
+#include <QFile>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest>
 
 namespace {
@@ -40,6 +43,8 @@ private slots:
     void shuffleRestoresOriginalOrderAndCurrentTrack();
     void replaceTracksShufflesFollowingAndSupportsRestore();
     void editsWhileShuffledAreReflectedOnRestore();
+    void saveAndLoadRoundTrip();
+    void loadInvalidFileLeavesPlaylistUnchanged();
 };
 
 void PlaylistTest::addAppendsAndEmits() {
@@ -306,6 +311,66 @@ void PlaylistTest::editsWhileShuffledAreReflectedOnRestore() {
     QCOMPARE(playlist.at(1).title, QStringLiteral("b"));
     QCOMPARE(playlist.at(2).title, QStringLiteral("d"));
     QCOMPARE(playlist.at(3).title, QStringLiteral("e"));
+}
+
+void PlaylistTest::saveAndLoadRoundTrip() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const std::filesystem::path file =
+        std::filesystem::u8path(dir.filePath(QStringLiteral("test.plst")).toStdString());
+
+    Playlist source;
+    Track t1 = makeTrack(QStringLiteral("Track One"));
+    t1.trackNumber = 1;
+    t1.durationMs = 185000;
+    t1.coverData = QByteArrayLiteral("PNGDATA");
+    Track t2 = makeTrack(QStringLiteral("Трек Два"));
+    t2.trackNumber = 2;
+    t2.durationMs = 240000;
+    source.add(t1);
+    source.add(t2);
+    source.setRepeat(Playlist::Repeat::Playlist);
+    source.setShuffle(true);
+
+    QVERIFY(source.save(file));
+
+    Playlist loaded;
+    QSignalSpy changed(&loaded, &Playlist::changed);
+    QSignalSpy currentChanged(&loaded, &Playlist::currentChanged);
+    QSignalSpy repeatChanged(&loaded, &Playlist::repeatChanged);
+
+    QVERIFY(loaded.load(file));
+    QCOMPARE(loaded.size(), 2);
+    QCOMPARE(loaded.currentIndex(), 0);
+    QCOMPARE(static_cast<int>(loaded.repeat()),
+             static_cast<int>(Playlist::Repeat::Playlist));
+    QCOMPARE(loaded.shuffle(), true);
+    QCOMPARE(loaded.at(0).title, QStringLiteral("Track One"));
+    QCOMPARE(loaded.at(0).durationMs, qint64(185000));
+    QCOMPARE(loaded.at(0).coverData, QByteArrayLiteral("PNGDATA"));
+    QCOMPARE(loaded.at(1).title, QStringLiteral("Трек Два"));
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(currentChanged.count(), 1);
+    QCOMPARE(repeatChanged.count(), 1);
+}
+
+void PlaylistTest::loadInvalidFileLeavesPlaylistUnchanged() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString invalidPath = dir.filePath(QStringLiteral("broken.plst"));
+    QFile file(invalidPath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(QByteArrayLiteral("{not valid json"));
+    file.close();
+
+    Playlist playlist;
+    playlist.add(makeTrack(QStringLiteral("Existing")));
+    playlist.setCurrentIndex(0);
+
+    QVERIFY(!playlist.load(std::filesystem::u8path(invalidPath.toStdString())));
+    QCOMPARE(playlist.size(), 1);
+    QCOMPARE(playlist.currentIndex(), 0);
+    QCOMPARE(playlist.at(0).title, QStringLiteral("Existing"));
 }
 
 QTEST_GUILESS_MAIN(PlaylistTest)
