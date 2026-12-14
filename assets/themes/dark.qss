@@ -46,6 +46,17 @@ QMenu::separator {
     margin: 4px 8px;
 }
 
+QMenu::item:disabled {
+    color: #71717a;
+}
+
+QToolTip {
+    background-color: #232329;
+    color: #f4f4f5;
+    border: 1px solid #383842;
+    padding: 4px 6px;
+}
+
 QTableView, QListWidget, QTextEdit, QLineEdit {
     background-color: #232329;
     color: #f4f4f5;
@@ -55,12 +66,35 @@ QTableView, QListWidget, QTextEdit, QLineEdit {
     selection-color: #ffffff;
 }
 
+QTableView, QListWidget {
+    alternate-background-color: #1e1e24;
+    gridline-color: #2e2e36;
+}
+
+QTableView::item, QListWidget::item {
+    color: #f4f4f5;
+}
+
+QTableView::item:hover, QListWidget::item:hover {
+    background-color: #2e2e36;
+}
+
+QTableView::item:selected, QListWidget::item:selected {
+    background-color: #3b82f6;
+    color: #ffffff;
+}
+
 QLineEdit {
     padding: 5px 8px;
 }
 
 QLineEdit:focus, QTableView:focus, QListWidget:focus, QTextEdit:focus {
     border-color: #3b82f6;
+}
+
+QHeaderView, QTableCornerButton::section, QAbstractScrollArea::corner {
+    background-color: #1f1f25;
+    border: none;
 }
 
 QHeaderView::section {
@@ -170,4 +204,26 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
     background: none;
     height: 0;
+}
+
+QScrollBar:horizontal {
+    background: #18181b;
+    height: 10px;
+    margin: 0;
+}
+
+QScrollBar::handle:horizontal {
+    background: #383842;
+    min-width: 24px;
+    border-radius: 5px;
+}
+
+QScrollBar::handle:horizontal:hover {
+    background: #52525b;
+}
+
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+    background: none;
+    width: 0;
 }

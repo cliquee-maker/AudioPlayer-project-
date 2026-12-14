@@ -1151,6 +1151,8 @@ void GuiTest::themeSwitchAppliesStylesheetAndPersists() {
     darkAction->trigger();
     const QString darkCss = qApp->styleSheet();
     QVERIFY(!darkCss.isEmpty());
+    QVERIFY(qApp->palette().color(QPalette::AlternateBase).lightness() < 60);
+    QVERIFY(qApp->palette().color(QPalette::Text).lightness() > 200);
     QCOMPARE(QSettings().value(QStringLiteral("personalization/theme")).toString(),
              QStringLiteral("dark"));
 
@@ -1158,6 +1160,8 @@ void GuiTest::themeSwitchAppliesStylesheetAndPersists() {
     const QString lightCss = qApp->styleSheet();
     QVERIFY(!lightCss.isEmpty());
     QVERIFY(lightCss != darkCss);
+    QVERIFY(qApp->palette().color(QPalette::AlternateBase).lightness() > 200);
+    QVERIFY(qApp->palette().color(QPalette::Text).lightness() < 60);
     QCOMPARE(QSettings().value(QStringLiteral("personalization/theme")).toString(),
              QStringLiteral("light"));
 
