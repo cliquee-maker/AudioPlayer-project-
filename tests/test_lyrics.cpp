@@ -1,3 +1,4 @@
+#include "lyrics/LrcParser.hpp"
 #include "lyrics/LrclibClient.hpp"
 #include "lyrics/LyricsCache.hpp"
 #include "lyrics/LyricsService.hpp"
@@ -49,6 +50,9 @@ private slots:
     void clientRetries429();
     void clientReportsNetworkError();
     void integrationLrclibKnownTrack();
+    void parseLrcStandardAndMultiTimestamps();
+    void parseLrcHonorsOffsetAndSkipsInvalid();
+    void activeLrcLineIndexBoundaries();
 };
 
 void TestLyrics::cacheKeyNormalizesArtistAndTitle() {
@@ -405,6 +409,62 @@ void TestLyrics::integrationLrclibKnownTrack() {
     QCOMPARE(static_cast<int>(result.status),
              static_cast<int>(LyricsResult::Status::Ok));
     QVERIFY(!result.plain.isEmpty() || !result.synced.isEmpty());
+}
+
+void TestLyrics::parseLrcStandardAndMultiTimestamps() {
+    const QString raw = QStringLiteral(
+        "[ar:Portishead]\n"
+        "[ti:Roads]\n"
+        "[00:20.00] Third\n"
+        "[00:05.5] First\n"
+        "[00:12.345][01:02] Chorus\n");
+
+    const QVector<LrcLine> lines = parseLrc(raw);
+    QCOMPARE(lines.size(), 4);
+    QCOMPARE(lines[0].timeMs, qint64(5500));
+    QCOMPARE(lines[0].text, QStringLiteral("First"));
+    QCOMPARE(lines[1].timeMs, qint64(12345));
+    QCOMPARE(lines[1].text, QStringLiteral("Chorus"));
+    QCOMPARE(lines[2].timeMs, qint64(20000));
+    QCOMPARE(lines[2].text, QStringLiteral("Third"));
+    QCOMPARE(lines[3].timeMs, qint64(62000));
+    QCOMPARE(lines[3].text, QStringLiteral("Chorus"));
+}
+
+void TestLyrics::parseLrcHonorsOffsetAndSkipsInvalid() {
+    const QString raw = QStringLiteral(
+        "[offset:500]\n"
+        "[00:00.20] Clamped to zero\n"
+        "[00:02.00] Shifted\n"
+        "[00:75.00] Invalid seconds\n"
+        "No timestamp here\n"
+        "[00:04.00]   \n");
+
+    const QVector<LrcLine> lines = parseLrc(raw);
+    QCOMPARE(lines.size(), 2);
+    QCOMPARE(lines[0].timeMs, qint64(0));
+    QCOMPARE(lines[0].text, QStringLiteral("Clamped to zero"));
+    QCOMPARE(lines[1].timeMs, qint64(1500));
+    QCOMPARE(lines[1].text, QStringLiteral("Shifted"));
+}
+
+void TestLyrics::activeLrcLineIndexBoundaries() {
+    const QVector<LrcLine> empty;
+    QCOMPARE(activeLrcLineIndex(empty, 0), -1);
+
+    const QVector<LrcLine> lines = {
+        {5000, QStringLiteral("A")},
+        {12500, QStringLiteral("B")},
+        {20000, QStringLiteral("C")},
+    };
+    QCOMPARE(activeLrcLineIndex(lines, 0), -1);
+    QCOMPARE(activeLrcLineIndex(lines, 4999), -1);
+    QCOMPARE(activeLrcLineIndex(lines, 5000), 0);
+    QCOMPARE(activeLrcLineIndex(lines, 12499), 0);
+    QCOMPARE(activeLrcLineIndex(lines, 12500), 1);
+    QCOMPARE(activeLrcLineIndex(lines, 19999), 1);
+    QCOMPARE(activeLrcLineIndex(lines, 20000), 2);
+    QCOMPARE(activeLrcLineIndex(lines, 99999), 2);
 }
 
 QTEST_GUILESS_MAIN(TestLyrics)

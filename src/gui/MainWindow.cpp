@@ -371,7 +371,13 @@ void MainWindow::setupConnections() {
     connect(&engine_, &AudioEngine::stateChanged, trackInfo_, [this](bool playing) {
         trackInfo_->setSpinning(playing);
     });
-    connect(&playlist_, &Playlist::currentChanged, this, &MainWindow::openTrackAt);
+    connect(&engine_, &AudioEngine::positionChanged, lyricsPanel_,
+            &LyricsPanel::setPositionMs);
+    connect(lyricsPanel_, &LyricsPanel::seekRequested, &engine_, &AudioEngine::seek);
+    connect(&playlist_, &Playlist::currentChanged, this, [this](int index) {
+        lyricsPanel_->setPositionMs(0);
+        openTrackAt(index);
+    });
     connect(queuePanel_, &QueuePanel::playRequested, this, [this](int index) {
         if (index < 0 || index >= playlist_.size()) return;
         playlist_.setCurrentIndex(index);

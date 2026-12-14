@@ -7,6 +7,7 @@
 #include "gui/AppTranslator.hpp"
 #include "gui/ControlPanel.hpp"
 #include "gui/LibraryPanel.hpp"
+#include "gui/LyricsPanel.hpp"
 #include "gui/MainWindow.hpp"
 #include "gui/PlaylistsPanel.hpp"
 #include "gui/QueuePanel.hpp"
@@ -213,6 +214,7 @@ private slots:
     void shuffleNextFollowsVisibleQueueOrder();
     void shuffleAutoAdvanceStopsAtEnd();
     void lyricsServiceUpdatesLyricsPanel();
+    void syncedLyricsHighlightsAndSeeksOnClick();
     void musicBrainzUpdatesRecommendationsApiText();
     void musicBrainzAndListenBrainzShowSimilarAndSideProjects();
     void languageSwitchTranslatesUiAndPersists();
@@ -822,6 +824,56 @@ void GuiTest::lyricsServiceUpdatesLyricsPanel() {
 
     queue.clear();
     QCOMPARE(lyricsEdit->toPlainText(), QString());
+}
+
+void GuiTest::syncedLyricsHighlightsAndSeeksOnClick() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString file = writeAudioFile(dir, QStringLiteral("synced.mp3"));
+    QVERIFY(!file.isEmpty());
+
+    LyricsService lyrics(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    lyrics.client().setHttpHandler([](const QUrl&, int, auto done) {
+        HttpReply reply;
+        reply.status = 200;
+        reply.body = QByteArrayLiteral(
+            R"({"id":9,"plainLyrics":"First\nSecond\nThird","syncedLyrics":"[00:05.00] First\n[00:12.50] Second\n[00:20.00] Third"})");
+        QTimer::singleShot(0, [done = std::move(done), reply]() { done(reply); });
+    });
+
+    MusicLibrary library;
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    MainWindow window(engine, library, queue, store, stats, &lyrics, nullptr);
+
+    auto* lyricsPanel = window.findChild<LyricsPanel*>();
+    auto* syncedList = window.findChild<QListWidget*>(QStringLiteral("syncedLyricsList"));
+    QVERIFY(lyricsPanel != nullptr);
+    QVERIFY(syncedList != nullptr);
+
+    Track track = makeTrackFromFile(file);
+    track.title = QStringLiteral("Synced");
+    track.artist = QStringLiteral("Artist");
+    track.durationMs = 180'000;
+    queue.add(track);
+    queue.setCurrentIndex(0);
+
+    QTRY_COMPARE(syncedList->count(), 3);
+    QCOMPARE(syncedList->item(0)->text(), QStringLiteral("First"));
+    QCOMPARE(syncedList->item(1)->text(), QStringLiteral("Second"));
+    QCOMPARE(syncedList->item(2)->text(), QStringLiteral("Third"));
+
+    lyricsPanel->setPositionMs(13000);
+    QVERIFY(!syncedList->item(0)->font().bold());
+    QVERIFY(syncedList->item(1)->font().bold());
+    QVERIFY(!syncedList->item(2)->font().bold());
+
+    QSignalSpy seekSpy(lyricsPanel, &LyricsPanel::seekRequested);
+    emit syncedList->itemClicked(syncedList->item(2));
+    QCOMPARE(seekSpy.count(), 1);
+    QCOMPARE(seekSpy.at(0).at(0).toLongLong(), qint64(20000));
 }
 
 void GuiTest::musicBrainzUpdatesRecommendationsApiText() {

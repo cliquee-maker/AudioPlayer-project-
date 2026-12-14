@@ -155,6 +155,7 @@ const QHash<QByteArray, QString>& englishTable() {
 
         // --- LyricsPanel и ответы LRCLIB ---
         {"Здесь появится текст песни…", QStringLiteral("Lyrics will appear here…")},
+        {"Нажмите на строку для перемотки", QStringLiteral("Click a line to seek")},
         {"Загрузка текста…", QStringLiteral("Loading lyrics…")},
         {"Инструментальная композиция (без текста).",
          QStringLiteral("Instrumental track (no lyrics).")},
