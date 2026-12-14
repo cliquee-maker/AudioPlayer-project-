@@ -201,6 +201,7 @@ target_link_libraries(services PUBLIC
 # ровно один раз и не будет дублей символов при линковке. Заголовки
 # library/ и stats/ живут в таргете library, чтобы не дублировать moc.
 add_library(gui STATIC
+    assets/themes.qrc
     src/gui/AlbumCoverWidget.cpp
     src/gui/AppTranslator.cpp
     src/gui/ControlPanel.cpp
@@ -209,10 +210,12 @@ add_library(gui STATIC
     src/gui/LibraryPanel.cpp
     src/gui/MainWindow.cpp
     src/gui/LyricsPanel.cpp
+    src/gui/MiniPlayerWindow.cpp
     src/gui/PlaylistsPanel.cpp
     src/gui/QueuePanel.cpp
     src/gui/RecommendationsPanel.cpp
     src/gui/SimulatedVisualSource.cpp
+    src/gui/ThemeManager.cpp
     src/gui/TrackInfoPanel.cpp
     src/gui/Visualizer.cpp
     src/gui/VolumeDial.cpp
@@ -226,10 +229,12 @@ add_library(gui STATIC
     include/gui/LibraryPanel.hpp
     include/gui/MainWindow.hpp
     include/gui/LyricsPanel.hpp
+    include/gui/MiniPlayerWindow.hpp
     include/gui/PlaylistsPanel.hpp
     include/gui/QueuePanel.hpp
     include/gui/RecommendationsPanel.hpp
     include/gui/SimulatedVisualSource.hpp
+    include/gui/ThemeManager.hpp
     include/gui/TrackInfoPanel.hpp
     include/gui/Visualizer.hpp
     include/gui/VolumeDial.hpp

@@ -6,6 +6,8 @@
 #include <QMainWindow>
 #include <QStringList>
 
+#include <memory>
+
 class AudioEngine;
 class ControlPanel;
 class LibraryPanel;
@@ -13,6 +15,7 @@ class ListenBrainzClient;
 class ListeningStats;
 class LyricsPanel;
 class LyricsService;
+class MiniPlayerWindow;
 class MusicBrainzClient;
 class MusicLibrary;
 class Playlist;
@@ -43,9 +46,11 @@ public:
                ListenBrainzClient* listenBrainz = nullptr,
                RecommendationService* recommendations = nullptr,
                QWidget* parent = nullptr);
+    ~MainWindow() override;
 
 protected:
     void changeEvent(QEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void setupLayout();
@@ -63,6 +68,7 @@ private:
 
     void showLibrary();
     void showPlaylists();
+    void setMiniMode(bool enabled);
     void refreshApiRecommendations();
     void onDiscoveryUpdated(const ArtistDiscoveryResult& result);
 
@@ -111,6 +117,7 @@ private:
 
     QMenu* serviceMenu_ = nullptr;
     QAction* recommendationsAction_ = nullptr;
+    QAction* miniModeAction_ = nullptr;
     QAction* nextEffectAction_ = nullptr;
     QAction* equalizerAction_ = nullptr;
 
@@ -119,10 +126,16 @@ private:
     QAction* sliderAction_ = nullptr;
     QAction* staticCoverAction_ = nullptr;
     QAction* vinylCoverAction_ = nullptr;
+    QMenu* themeMenu_ = nullptr;
+    QAction* themeSystemAction_ = nullptr;
+    QAction* themeDarkAction_ = nullptr;
+    QAction* themeLightAction_ = nullptr;
     QMenu* languageMenu_ = nullptr;
 
     QMenu* helpMenu_ = nullptr;
     QAction* aboutAction_ = nullptr;
+
+    std::unique_ptr<MiniPlayerWindow> miniPlayer_;
 
     bool apiLoaded_ = false;
     bool hasDiscoveryResult_ = false;
