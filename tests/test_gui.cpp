@@ -9,9 +9,11 @@
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
 #include "gui/MainWindow.hpp"
+#include "gui/MiniPlayerWindow.hpp"
 #include "gui/PlaylistsPanel.hpp"
 #include "gui/QueuePanel.hpp"
 #include "gui/RecommendationsPanel.hpp"
+#include "gui/ThemeManager.hpp"
 #include "library/MusicLibrary.hpp"
 #include "library/Playlist.hpp"
 #include "library/PlaylistStore.hpp"
@@ -31,6 +33,7 @@
 #include <QIcon>
 #include <QImage>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
@@ -218,6 +221,9 @@ private slots:
     void musicBrainzUpdatesRecommendationsApiText();
     void musicBrainzAndListenBrainzShowSimilarAndSideProjects();
     void languageSwitchTranslatesUiAndPersists();
+    void themeSwitchAppliesStylesheetAndPersists();
+    void miniModeTogglesAndRestoresMainWindow();
+    void shortcutsWorkAndIgnoreSearchInput();
 };
 
 // Библиотека и MainWindow читают QSettings: в тестовом режиме они не должны
@@ -1120,6 +1126,134 @@ void GuiTest::languageSwitchTranslatesUiAndPersists() {
     QVERIFY(menuTitles().contains(QStringLiteral("Музыка")));
     QVERIFY(menuTitles().contains(QStringLiteral("Персонализация")));
     QCOMPARE(queueEmpty->text(), QStringLiteral("Очередь пуста"));
+}
+
+void GuiTest::themeSwitchAppliesStylesheetAndPersists() {
+    QSettings().clear();
+    ThemeManager::apply(QStringLiteral("system"));
+
+    MusicLibrary library;
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats;
+    MainWindow window(engine, library, queue, store, stats);
+
+    auto* systemAction = window.findChild<QAction*>(QStringLiteral("themeSystemAction"));
+    auto* darkAction = window.findChild<QAction*>(QStringLiteral("themeDarkAction"));
+    auto* lightAction = window.findChild<QAction*>(QStringLiteral("themeLightAction"));
+    QVERIFY(systemAction != nullptr);
+    QVERIFY(darkAction != nullptr);
+    QVERIFY(lightAction != nullptr);
+    QVERIFY(systemAction->isChecked());
+    QVERIFY(qApp->styleSheet().isEmpty());
+
+    darkAction->trigger();
+    const QString darkCss = qApp->styleSheet();
+    QVERIFY(!darkCss.isEmpty());
+    QCOMPARE(QSettings().value(QStringLiteral("personalization/theme")).toString(),
+             QStringLiteral("dark"));
+
+    lightAction->trigger();
+    const QString lightCss = qApp->styleSheet();
+    QVERIFY(!lightCss.isEmpty());
+    QVERIFY(lightCss != darkCss);
+    QCOMPARE(QSettings().value(QStringLiteral("personalization/theme")).toString(),
+             QStringLiteral("light"));
+
+    systemAction->trigger();
+    QVERIFY(qApp->styleSheet().isEmpty());
+    QCOMPARE(QSettings().value(QStringLiteral("personalization/theme")).toString(),
+             QStringLiteral("system"));
+
+    QSettings().clear();
+}
+
+void GuiTest::miniModeTogglesAndRestoresMainWindow() {
+    QSettings().clear();
+    MusicLibrary library;
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats;
+    MainWindow window(engine, library, queue, store, stats);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* miniModeAction = window.findChild<QAction*>(QStringLiteral("miniModeAction"));
+    QVERIFY(miniModeAction != nullptr);
+    miniModeAction->trigger();
+    QApplication::processEvents();
+
+    QVERIFY(!window.isVisible());
+    MiniPlayerWindow* mini = nullptr;
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* candidate = qobject_cast<MiniPlayerWindow*>(w)) {
+            mini = candidate;
+            break;
+        }
+    }
+    QVERIFY(mini != nullptr);
+    QVERIFY(mini->isVisible());
+
+    auto* expandBtn = mini->findChild<QToolButton*>(QStringLiteral("miniExpandButton"));
+    QVERIFY(expandBtn != nullptr);
+    expandBtn->click();
+    QApplication::processEvents();
+
+    QVERIFY(window.isVisible());
+    QVERIFY(!mini->isVisible());
+}
+
+void GuiTest::shortcutsWorkAndIgnoreSearchInput() {
+    QSettings().clear();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString file1 = writeAudioFile(dir, QStringLiteral("one.mp3"));
+    const QString file2 = writeAudioFile(dir, QStringLiteral("two.mp3"));
+    QVERIFY(!file1.isEmpty());
+    QVERIFY(!file2.isEmpty());
+
+    MusicLibrary library;
+    Playlist queue;
+    queue.add(makeTrackFromFile(file1));
+    queue.add(makeTrackFromFile(file2));
+    queue.setCurrentIndex(0);
+    PlaylistStore store;
+    AudioEngine engine;
+    engine.setVolume(50.0f);
+    ListeningStats stats;
+    MainWindow window(engine, library, queue, store, stats);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QWidget* central = window.centralWidget();
+    QVERIFY(central != nullptr);
+    central->setFocus();
+    QApplication::processEvents();
+
+    QTest::keyClick(&window, Qt::Key_Up);
+    QCOMPARE(qRound(engine.volume()), 55);
+
+    QTest::keyClick(&window, Qt::Key_Down);
+    QCOMPARE(qRound(engine.volume()), 50);
+
+    QTest::keyClick(&window, Qt::Key_N);
+    QCOMPARE(queue.currentIndex(), 1);
+
+    auto* libraryPanel = window.findChild<LibraryPanel*>();
+    QVERIFY(libraryPanel != nullptr);
+    auto* searchEdit = libraryPanel->findChild<QLineEdit*>();
+    QVERIFY(searchEdit != nullptr);
+    searchEdit->setFocus();
+    QApplication::processEvents();
+
+    QTest::keyClick(searchEdit, Qt::Key_N);
+    QTest::keyClick(searchEdit, Qt::Key_Space);
+    QTest::keyClick(searchEdit, Qt::Key_M);
+    QCOMPARE(searchEdit->text(), QStringLiteral("n m"));
+    QCOMPARE(queue.currentIndex(), 1);
+    QVERIFY(window.isVisible());
 }
 
 QTEST_MAIN(GuiTest)

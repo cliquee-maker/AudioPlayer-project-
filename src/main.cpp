@@ -14,6 +14,7 @@
 #include "audio/AudioEngine.hpp"
 #include "gui/AppTranslator.hpp"
 #include "gui/MainWindow.hpp"
+#include "gui/ThemeManager.hpp"
 #include "library/MusicLibrary.hpp"
 #include "library/Playlist.hpp"
 #include "library/PlaylistStore.hpp"
@@ -31,6 +32,9 @@ int main(int argc, char* argv[]) {
     app.setApplicationName(QStringLiteral("LOCAL AUDIO PLAYER"));
     AppTranslator::apply(
         QSettings().value(QStringLiteral("personalization/language"), QStringLiteral("ru"))
+            .toString());
+    ThemeManager::apply(
+        QSettings().value(QStringLiteral("personalization/theme"), QStringLiteral("system"))
             .toString());
 
     AudioEngine engine;

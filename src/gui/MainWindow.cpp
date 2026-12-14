@@ -8,12 +8,14 @@
 #include "gui/DiscoveryFormatter.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
+#include "gui/MiniPlayerWindow.hpp"
 #ifdef AUDIOPLAYER_HAS_MPRIS
 #include "gui/MprisController.hpp"
 #endif
 #include "gui/PlaylistsPanel.hpp"
 #include "gui/QueuePanel.hpp"
 #include "gui/RecommendationsPanel.hpp"
+#include "gui/ThemeManager.hpp"
 #include "gui/TrackInfoPanel.hpp"
 #include "gui/Visualizer.hpp"
 #include "library/MusicLibrary.hpp"
@@ -25,19 +27,28 @@
 #include "recommend/RecommendationService.hpp"
 #include "stats/ListeningStats.hpp"
 
+#include <QAbstractItemView>
+#include <QAbstractSlider>
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QActionGroup>
+#include <QApplication>
+#include <QComboBox>
+#include <QCoreApplication>
 #include <QDir>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QSet>
 #include <QSettings>
 #include <QShortcut>
@@ -46,9 +57,29 @@
 #include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTextEdit>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <vector>
+
+namespace {
+
+bool isTextInputWidget(const QWidget* widget) {
+    if (widget == nullptr) return false;
+    if (qobject_cast<const QLineEdit*>(widget) != nullptr ||
+        qobject_cast<const QTextEdit*>(widget) != nullptr ||
+        qobject_cast<const QPlainTextEdit*>(widget) != nullptr ||
+        qobject_cast<const QAbstractSpinBox*>(widget) != nullptr) {
+        return true;
+    }
+    if (const auto* combo = qobject_cast<const QComboBox*>(widget)) {
+        return combo->isEditable();
+    }
+    return false;
+}
+
+}  // namespace
 
 MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& playlist,
                        PlaylistStore& store, ListeningStats& stats,
@@ -79,7 +110,16 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
 
     setWindowTitle(QStringLiteral("LOCAL AUDIO PLAYER"));
     resize(760, 560);
+    if (QCoreApplication::instance() != nullptr) {
+        QCoreApplication::instance()->installEventFilter(this);
+    }
     retranslateUi();
+}
+
+MainWindow::~MainWindow() {
+    if (QCoreApplication::instance() != nullptr) {
+        QCoreApplication::instance()->removeEventFilter(this);
+    }
 }
 
 void MainWindow::setupLayout() {
@@ -214,6 +254,8 @@ void MainWindow::setupMenus() {
     recommendationsAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+R")));
 
     serviceMenu_->addSeparator();
+    miniModeAction_ = serviceMenu_->addAction(QString());
+    miniModeAction_->setObjectName(QStringLiteral("miniModeAction"));
     nextEffectAction_ = serviceMenu_->addAction(QString());
     equalizerAction_ = serviceMenu_->addAction(QString());
     equalizerAction_->setIcon(style()->standardIcon(QStyle::SP_MediaVolume));
@@ -258,6 +300,45 @@ void MainWindow::setupMenus() {
                 if (trackInfo_ != nullptr) trackInfo_->setVinylCover(vinyl);
                 QSettings().setValue(QStringLiteral("personalization/vinylCover"), vinyl);
             });
+
+    personalizationMenu_->addSeparator();
+    themeMenu_ = personalizationMenu_->addMenu(QString());
+    auto* themeGroup = new QActionGroup(this);
+    themeGroup->setExclusive(true);
+    themeSystemAction_ = themeMenu_->addAction(QString());
+    themeSystemAction_->setObjectName(QStringLiteral("themeSystemAction"));
+    themeSystemAction_->setCheckable(true);
+    themeDarkAction_ = themeMenu_->addAction(QString());
+    themeDarkAction_->setObjectName(QStringLiteral("themeDarkAction"));
+    themeDarkAction_->setCheckable(true);
+    themeLightAction_ = themeMenu_->addAction(QString());
+    themeLightAction_->setObjectName(QStringLiteral("themeLightAction"));
+    themeLightAction_->setCheckable(true);
+    themeGroup->addAction(themeSystemAction_);
+    themeGroup->addAction(themeDarkAction_);
+    themeGroup->addAction(themeLightAction_);
+
+    const QString theme = ThemeManager::normalize(
+        settings.value(QStringLiteral("personalization/theme"), QStringLiteral("system"))
+            .toString());
+    if (theme == QStringLiteral("dark")) {
+        themeDarkAction_->setChecked(true);
+    } else if (theme == QStringLiteral("light")) {
+        themeLightAction_->setChecked(true);
+    } else {
+        themeSystemAction_->setChecked(true);
+    }
+    ThemeManager::apply(theme);
+    connect(themeGroup, &QActionGroup::triggered, this, [this](QAction* action) {
+        QString chosen = QStringLiteral("system");
+        if (action == themeDarkAction_) {
+            chosen = QStringLiteral("dark");
+        } else if (action == themeLightAction_) {
+            chosen = QStringLiteral("light");
+        }
+        QSettings().setValue(QStringLiteral("personalization/theme"), chosen);
+        ThemeManager::apply(chosen);
+    });
 
     personalizationMenu_->addSeparator();
     languageMenu_ = personalizationMenu_->addMenu(QString());
@@ -339,6 +420,7 @@ void MainWindow::setupConnections() {
     connect(recommendationsPanel_, &RecommendationsPanel::backRequested, this,
             &MainWindow::showLibrary);
     connect(playlistsPanel_, &PlaylistsPanel::backRequested, this, &MainWindow::showLibrary);
+    connect(miniModeAction_, &QAction::triggered, this, [this] { setMiniMode(true); });
     connect(nextEffectAction_, &QAction::triggered, visualizer_, &Visualizer::cycleMode);
     connect(equalizerAction_, &QAction::triggered, this, [this] {
         QMessageBox::information(this, tr("Эквалайзер"),
@@ -473,6 +555,7 @@ void MainWindow::retranslateUi() {
 
     serviceMenu_->setTitle(tr("Сервис"));
     recommendationsAction_->setText(tr("Рекомендации"));
+    miniModeAction_->setText(tr("Мини-режим"));
     nextEffectAction_->setText(tr("Следующий эффект визуализации"));
     equalizerAction_->setText(tr("Эквалайзер…"));
 
@@ -481,6 +564,10 @@ void MainWindow::retranslateUi() {
     sliderAction_->setText(tr("Обычный ползунок громкости"));
     staticCoverAction_->setText(tr("Обычная обложка"));
     vinylCoverAction_->setText(tr("Крутящийся винил (обложка)"));
+    themeMenu_->setTitle(tr("Тема"));
+    themeSystemAction_->setText(tr("Системная"));
+    themeDarkAction_->setText(tr("Тёмная"));
+    themeLightAction_->setText(tr("Светлая"));
     languageMenu_->setTitle(tr("Язык"));
 
     helpMenu_->setTitle(tr("Справка"));
@@ -617,11 +704,108 @@ void MainWindow::showPlaylists() {
     contentStack_->setCurrentWidget(playlistsPanel_);
 }
 
+void MainWindow::setMiniMode(bool enabled) {
+    if (enabled) {
+        if (!miniPlayer_) {
+            miniPlayer_ = std::make_unique<MiniPlayerWindow>(engine_, playlist_, nullptr);
+            connect(miniPlayer_.get(), &MiniPlayerWindow::prevRequested,
+                    control_, &ControlPanel::prev);
+            connect(miniPlayer_.get(), &MiniPlayerWindow::nextRequested,
+                    control_, &ControlPanel::next);
+            connect(miniPlayer_.get(), &MiniPlayerWindow::expandRequested,
+                    this, [this] { setMiniMode(false); });
+        }
+        hide();
+        miniPlayer_->show();
+        miniPlayer_->raise();
+        miniPlayer_->activateWindow();
+        return;
+    }
+
+    if (miniPlayer_) miniPlayer_->hide();
+    show();
+    raise();
+    activateWindow();
+}
+
 void MainWindow::changeEvent(QEvent* event) {
     if (event->type() == QEvent::LanguageChange) {
         retranslateUi();
     }
     QMainWindow::changeEvent(event);
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() != QEvent::KeyPress) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+
+    auto* keyEvent = static_cast<QKeyEvent*>(event);
+    if (keyEvent->modifiers() != Qt::NoModifier) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+
+    auto* watchedWidget = qobject_cast<QWidget*>(watched);
+    if (watchedWidget == nullptr ||
+        (watchedWidget != this && !this->isAncestorOf(watchedWidget))) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+
+    QWidget* focusWidget = QApplication::focusWidget();
+    if (isTextInputWidget(watchedWidget) || isTextInputWidget(focusWidget)) {
+        return false;
+    }
+
+    switch (keyEvent->key()) {
+    case Qt::Key_Space:
+        if (engine_.isPlaying()) {
+            engine_.pause();
+        } else {
+            if (playlist_.currentIndex() < 0 && playlist_.size() > 0) {
+                playlist_.setCurrentIndex(0);
+            }
+            engine_.play();
+        }
+        return true;
+    case Qt::Key_Left:
+        if (engine_.durationMs() > 0) {
+            engine_.seek(std::max<qint64>(0, engine_.positionMs() - 5000));
+            return true;
+        }
+        return false;
+    case Qt::Key_Right:
+        if (engine_.durationMs() > 0) {
+            engine_.seek(std::min<qint64>(engine_.durationMs(),
+                                          engine_.positionMs() + 5000));
+            return true;
+        }
+        return false;
+    case Qt::Key_Up:
+    case Qt::Key_Down: {
+        if (qobject_cast<QAbstractItemView*>(watchedWidget) != nullptr ||
+            qobject_cast<QAbstractSlider*>(watchedWidget) != nullptr ||
+            qobject_cast<QAbstractItemView*>(focusWidget) != nullptr ||
+            qobject_cast<QAbstractSlider*>(focusWidget) != nullptr) {
+            return false;
+        }
+        const float delta = (keyEvent->key() == Qt::Key_Up) ? 5.0f : -5.0f;
+        engine_.setVolume(std::clamp(engine_.volume() + delta, 0.0f, 100.0f));
+        return true;
+    }
+    case Qt::Key_N:
+        control_->next();
+        return true;
+    case Qt::Key_P:
+        control_->prev();
+        return true;
+    case Qt::Key_M:
+        setMiniMode(true);
+        return true;
+    default:
+        break;
+    }
+
+    return QMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::refreshApiRecommendations() {

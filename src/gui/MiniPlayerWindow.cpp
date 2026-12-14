@@ -1,0 +1,222 @@
+#include "gui/MiniPlayerWindow.hpp"
+
+#include "audio/AudioEngine.hpp"
+#include "library/Playlist.hpp"
+#include "library/Track.hpp"
+
+#include <QCloseEvent>
+#include <QEvent>
+#include <QFont>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QPixmap>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+namespace {
+
+QString formatMiniMs(qint64 ms) {
+    const qint64 total = ms / 1000;
+    return QStringLiteral("%1:%2")
+        .arg(total / 60, 2, 10, QLatin1Char('0'))
+        .arg(total % 60, 2, 10, QLatin1Char('0'));
+}
+
+}  // namespace
+
+MiniPlayerWindow::MiniPlayerWindow(AudioEngine& engine, Playlist& playlist,
+                                   QWidget* parent)
+    : QWidget(parent, Qt::Tool | Qt::WindowStaysOnTopHint),
+      engine_(engine),
+      playlist_(playlist) {
+    setObjectName(QStringLiteral("miniPlayerWindow"));
+    setWindowTitle(QStringLiteral("LOCAL AUDIO PLAYER"));
+    setFixedSize(380, 114);
+
+    coverLabel_ = new QLabel(this);
+    coverLabel_->setFixedSize(56, 56);
+    coverLabel_->setAlignment(Qt::AlignCenter);
+    coverLabel_->setStyleSheet(QStringLiteral("border: 1px solid gray; border-radius: 4px;"));
+
+    titleLabel_ = new QLabel(this);
+    QFont titleFont = titleLabel_->font();
+    titleFont.setBold(true);
+    titleLabel_->setFont(titleFont);
+
+    artistLabel_ = new QLabel(this);
+    artistLabel_->setStyleSheet(QStringLiteral("color: gray;"));
+
+    expandBtn_ = new QToolButton(this);
+    expandBtn_->setObjectName(QStringLiteral("miniExpandButton"));
+    expandBtn_->setText(QStringLiteral("⤢"));
+    expandBtn_->setFixedSize(28, 28);
+
+    prevBtn_ = new QToolButton(this);
+    prevBtn_->setObjectName(QStringLiteral("miniPrevButton"));
+    prevBtn_->setText(QStringLiteral("⏮"));
+
+    playBtn_ = new QToolButton(this);
+    playBtn_->setObjectName(QStringLiteral("miniPlayButton"));
+    playBtn_->setText(QStringLiteral("▶"));
+
+    nextBtn_ = new QToolButton(this);
+    nextBtn_->setObjectName(QStringLiteral("miniNextButton"));
+    nextBtn_->setText(QStringLiteral("⏭"));
+
+    for (QToolButton* btn : {prevBtn_, playBtn_, nextBtn_}) {
+        btn->setFixedSize(30, 28);
+    }
+
+    seekSlider_ = new QSlider(Qt::Horizontal, this);
+    seekSlider_->setRange(0, static_cast<int>(engine_.durationMs()));
+    seekSlider_->setValue(static_cast<int>(engine_.positionMs()));
+
+    timeLabel_ = new QLabel(this);
+    timeLabel_->setMinimumWidth(86);
+
+    auto* metaLayout = new QVBoxLayout;
+    metaLayout->setSpacing(1);
+    metaLayout->addWidget(titleLabel_);
+    metaLayout->addWidget(artistLabel_);
+
+    auto* topRow = new QHBoxLayout;
+    topRow->setSpacing(8);
+    topRow->addWidget(coverLabel_, 0);
+    topRow->addLayout(metaLayout, 1);
+    topRow->addWidget(expandBtn_, 0, Qt::AlignTop);
+
+    auto* bottomRow = new QHBoxLayout;
+    bottomRow->setSpacing(6);
+    bottomRow->addWidget(prevBtn_);
+    bottomRow->addWidget(playBtn_);
+    bottomRow->addWidget(nextBtn_);
+    bottomRow->addWidget(seekSlider_, 1);
+    bottomRow->addWidget(timeLabel_);
+
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(10, 8, 10, 8);
+    root->setSpacing(8);
+    root->addLayout(topRow);
+    root->addLayout(bottomRow);
+
+    connect(prevBtn_, &QToolButton::clicked, this, &MiniPlayerWindow::prevRequested);
+    connect(nextBtn_, &QToolButton::clicked, this, &MiniPlayerWindow::nextRequested);
+    connect(expandBtn_, &QToolButton::clicked, this, &MiniPlayerWindow::expandRequested);
+    connect(playBtn_, &QToolButton::clicked, this, [this] {
+        if (engine_.isPlaying()) {
+            engine_.pause();
+        } else {
+            engine_.play();
+        }
+    });
+
+    connect(seekSlider_, &QSlider::sliderPressed, this, [this] { seeking_ = true; });
+    connect(seekSlider_, &QSlider::sliderMoved, this, [this](int ms) { refreshTime(ms); });
+    connect(seekSlider_, &QSlider::sliderReleased, this, [this] {
+        seeking_ = false;
+        engine_.seek(seekSlider_->value());
+    });
+
+    connect(&engine_, &AudioEngine::stateChanged, this, &MiniPlayerWindow::refreshState);
+    connect(&engine_, &AudioEngine::durationChanged, this, [this](qint64 ms) {
+        seekSlider_->setRange(0, static_cast<int>(ms));
+        refreshTime(engine_.positionMs());
+    });
+    connect(&engine_, &AudioEngine::positionChanged, this, [this](qint64 ms) {
+        if (seeking_) return;
+        const QSignalBlocker blocker(seekSlider_);
+        seekSlider_->setValue(static_cast<int>(ms));
+        refreshTime(ms);
+    });
+    connect(&playlist_, &Playlist::currentChanged, this, [this](int) { refreshTrack(); });
+    connect(&playlist_, &Playlist::changed, this, &MiniPlayerWindow::refreshTrack);
+
+    retranslateUi();
+    refreshTrack();
+    refreshState(engine_.isPlaying());
+    refreshTime(engine_.positionMs());
+}
+
+void MiniPlayerWindow::closeEvent(QCloseEvent* event) {
+    event->ignore();
+    hide();
+    emit expandRequested();
+}
+
+void MiniPlayerWindow::keyPressEvent(QKeyEvent* event) {
+    if (event->modifiers() == Qt::NoModifier) {
+        if (event->key() == Qt::Key_M || event->key() == Qt::Key_Escape) {
+            emit expandRequested();
+            event->accept();
+            return;
+        }
+        if (event->key() == Qt::Key_Space) {
+            if (engine_.isPlaying()) {
+                engine_.pause();
+            } else {
+                engine_.play();
+            }
+            event->accept();
+            return;
+        }
+    }
+    QWidget::keyPressEvent(event);
+}
+
+void MiniPlayerWindow::changeEvent(QEvent* event) {
+    if (event->type() == QEvent::LanguageChange) {
+        retranslateUi();
+    }
+    QWidget::changeEvent(event);
+}
+
+void MiniPlayerWindow::refreshTrack() {
+    const Track* track = playlist_.current();
+    if (track == nullptr) {
+        coverLabel_->setPixmap(QPixmap());
+        coverLabel_->setText(QStringLiteral("♪"));
+        titleLabel_->setText(tr("—"));
+        artistLabel_->clear();
+        return;
+    }
+
+    QPixmap cover;
+    if (!track->coverData.isEmpty() && cover.loadFromData(track->coverData)) {
+        coverLabel_->setText(QString());
+        coverLabel_->setPixmap(
+            cover.scaled(coverLabel_->size(), Qt::KeepAspectRatioByExpanding,
+                         Qt::SmoothTransformation));
+    } else {
+        coverLabel_->setPixmap(QPixmap());
+        coverLabel_->setText(QStringLiteral("♪"));
+    }
+
+    QString title = track->title;
+    if (title.isEmpty()) {
+        title = QString::fromStdString(track->path.filename().string());
+    }
+    titleLabel_->setText(titleLabel_->fontMetrics().elidedText(
+        title, Qt::ElideRight, 240));
+    artistLabel_->setText(artistLabel_->fontMetrics().elidedText(
+        track->artist, Qt::ElideRight, 240));
+}
+
+void MiniPlayerWindow::refreshState(bool playing) {
+    playBtn_->setText(playing ? QStringLiteral("⏸") : QStringLiteral("▶"));
+}
+
+void MiniPlayerWindow::refreshTime(qint64 shownMs) {
+    timeLabel_->setText(QStringLiteral("%1 / %2")
+                            .arg(formatMiniMs(shownMs),
+                                 formatMiniMs(engine_.durationMs())));
+}
+
+void MiniPlayerWindow::retranslateUi() {
+    expandBtn_->setToolTip(tr("Развернуть окно плеера"));
+    if (playlist_.current() == nullptr) {
+        titleLabel_->setText(tr("—"));
+    }
+}
