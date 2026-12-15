@@ -81,6 +81,7 @@ private:
 
     void showLibrary();
     void showPlaylists();
+    void selectThemeAction(const QString& theme);
     void setMiniMode(bool enabled);
     void setFullscreenMode(bool enabled);
     void refreshApiRecommendations();
@@ -148,6 +149,7 @@ private:
     QAction* themeDarkAction_ = nullptr;
     QAction* themeLightAction_ = nullptr;
     QAction* themeAdaptiveAction_ = nullptr;
+    QAction* themeCustomAction_ = nullptr;
     QMenu* languageMenu_ = nullptr;
 
     QMenu* helpMenu_ = nullptr;

@@ -7,6 +7,7 @@
 #include "gui/ControlPanel.hpp"
 #include "gui/DiscoveryFormatter.hpp"
 #include "gui/FullscreenWindow.hpp"
+#include "gui/GradientDialog.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
 #include "gui/MiniPlayerWindow.hpp"
@@ -346,25 +347,53 @@ void MainWindow::setupMenus() {
     themeAdaptiveAction_ = themeMenu_->addAction(QString());
     themeAdaptiveAction_->setObjectName(QStringLiteral("themeAdaptiveAction"));
     themeAdaptiveAction_->setCheckable(true);
+    themeMenu_->addSeparator();
+    themeCustomAction_ = themeMenu_->addAction(QString());
+    themeCustomAction_->setObjectName(QStringLiteral("themeCustomAction"));
+    themeCustomAction_->setCheckable(true);
     themeGroup->addAction(themeSystemAction_);
     themeGroup->addAction(themeDarkAction_);
     themeGroup->addAction(themeLightAction_);
     themeGroup->addAction(themeAdaptiveAction_);
+    themeGroup->addAction(themeCustomAction_);
+
+    ThemeManager::setCustomGradient(
+        QColor(settings
+                   .value(QStringLiteral("personalization/gradientStart"),
+                          ThemeManager::defaultCustomGradientStart().name())
+                   .toString()),
+        QColor(settings
+                   .value(QStringLiteral("personalization/gradientEnd"),
+                          ThemeManager::defaultCustomGradientEnd().name())
+                   .toString()));
 
     const QString theme = ThemeManager::normalize(
         settings.value(QStringLiteral("personalization/theme"), QStringLiteral("system"))
             .toString());
-    if (theme == QStringLiteral("dark")) {
-        themeDarkAction_->setChecked(true);
-    } else if (theme == QStringLiteral("light")) {
-        themeLightAction_->setChecked(true);
-    } else if (theme == QStringLiteral("adaptive")) {
-        themeAdaptiveAction_->setChecked(true);
-    } else {
-        themeSystemAction_->setChecked(true);
-    }
+    selectThemeAction(theme);
     ThemeManager::apply(theme);
     connect(themeGroup, &QActionGroup::triggered, this, [this](QAction* action) {
+        if (action == themeCustomAction_) {
+            GradientDialog dialog(ThemeManager::customGradientStart(),
+                                  ThemeManager::customGradientEnd(), this);
+            if (dialog.exec() != QDialog::Accepted) {
+                selectThemeAction(ThemeManager::currentTheme());
+                return;
+            }
+            const QColor start = dialog.gradientStart();
+            const QColor end = dialog.gradientEnd();
+            QSettings settings;
+            settings.setValue(QStringLiteral("personalization/theme"),
+                              QStringLiteral("custom"));
+            settings.setValue(QStringLiteral("personalization/gradientStart"),
+                              start.name(QColor::HexRgb));
+            settings.setValue(QStringLiteral("personalization/gradientEnd"),
+                              end.name(QColor::HexRgb));
+            ThemeManager::setCustomGradient(start, end);
+            ThemeManager::apply(QStringLiteral("custom"));
+            syncAdaptiveThemeState();
+            return;
+        }
         QString chosen = QStringLiteral("system");
         if (action == themeDarkAction_) {
             chosen = QStringLiteral("dark");
@@ -652,6 +681,7 @@ void MainWindow::retranslateUi() {
     themeDarkAction_->setText(tr("Тёмная"));
     themeLightAction_->setText(tr("Светлая"));
     themeAdaptiveAction_->setText(tr("Адаптивная"));
+    themeCustomAction_->setText(tr("Свой градиент…"));
     languageMenu_->setTitle(tr("Язык"));
 
     helpMenu_->setTitle(tr("Справка"));
@@ -861,6 +891,21 @@ void MainWindow::setFullscreenMode(bool enabled) {
     show();
     raise();
     activateWindow();
+}
+
+void MainWindow::selectThemeAction(const QString& theme) {
+    const QString normalized = ThemeManager::normalize(theme);
+    if (normalized == QStringLiteral("dark")) {
+        themeDarkAction_->setChecked(true);
+    } else if (normalized == QStringLiteral("light")) {
+        themeLightAction_->setChecked(true);
+    } else if (normalized == QStringLiteral("adaptive")) {
+        themeAdaptiveAction_->setChecked(true);
+    } else if (normalized == QStringLiteral("custom")) {
+        themeCustomAction_->setChecked(true);
+    } else {
+        themeSystemAction_->setChecked(true);
+    }
 }
 
 void MainWindow::syncAdaptiveThemeState() {

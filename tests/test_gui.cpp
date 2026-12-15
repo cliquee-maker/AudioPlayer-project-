@@ -9,6 +9,7 @@
 #include "gui/AppTranslator.hpp"
 #include "gui/ControlPanel.hpp"
 #include "gui/FullscreenWindow.hpp"
+#include "gui/GradientDialog.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
 #include "gui/MainWindow.hpp"
@@ -17,6 +18,7 @@
 #include "gui/QueuePanel.hpp"
 #include "gui/RecommendationsPanel.hpp"
 #include "gui/ThemeManager.hpp"
+#include "gui/TransportIcons.hpp"
 #include "gui/Visualizer.hpp"
 #include "library/MusicLibrary.hpp"
 #include "library/Playlist.hpp"
@@ -234,6 +236,7 @@ private slots:
     void languageSwitchTranslatesUiAndPersists();
     void themeSwitchAppliesStylesheetAndPersists();
     void adaptiveThemePersistsAndRendersVibrantBackdrop();
+    void customGradientThemeAndDialog();
     void miniModeTogglesAndRestoresMainWindow();
     void fullscreenModeAdaptiveBackdropLyricsAndToggle();
     void shortcutsWorkAndIgnoreSearchInput();
@@ -1555,6 +1558,120 @@ void GuiTest::adaptiveThemePersistsAndRendersVibrantBackdrop() {
     systemAction->trigger();
     QVERIFY(qApp->styleSheet().isEmpty());
     QSettings().clear();
+}
+
+void GuiTest::customGradientThemeAndDialog() {
+    QSettings().clear();
+    ThemeManager::apply(QStringLiteral("system"));
+    ThemeManager::setCustomGradient(ThemeManager::defaultCustomGradientStart(),
+                                    ThemeManager::defaultCustomGradientEnd());
+
+    // Тёмный пользовательский градиент использует тёмную базовую палитру.
+    ThemeManager::setCustomGradient(QColor(QStringLiteral("#112233")),
+                                    QColor(QStringLiteral("#445566")));
+    QCOMPARE(ThemeManager::customGradientStart(), QColor(QStringLiteral("#112233")));
+    QCOMPARE(ThemeManager::customGradientEnd(), QColor(QStringLiteral("#445566")));
+    ThemeManager::apply(QStringLiteral("custom"));
+    QCOMPARE(ThemeManager::currentTheme(), QStringLiteral("custom"));
+    QString customCss = qApp->styleSheet();
+    QVERIFY(customCss.contains(QStringLiteral("#112233")));
+    QVERIFY(customCss.contains(QStringLiteral("#445566")));
+    QVERIFY(qApp->palette().color(QPalette::AlternateBase).lightness() < 60);
+    QCOMPARE(transportPlayIconColor(qApp->palette()),
+             QColor(QStringLiteral("#0f172a")));
+
+    // Светлый градиент переключает базовую палитру на светлую.
+    ThemeManager::setCustomGradient(QColor(QStringLiteral("#f0e0d0")),
+                                    QColor(QStringLiteral("#d0e0f0")));
+    ThemeManager::apply(QStringLiteral("custom"));
+    customCss = qApp->styleSheet();
+    QVERIFY(customCss.contains(QStringLiteral("#f0e0d0")));
+    QVERIFY(customCss.contains(QStringLiteral("#d0e0f0")));
+    QVERIFY(qApp->palette().color(QPalette::AlternateBase).lightness() > 200);
+    QCOMPARE(transportPlayIconColor(qApp->palette()),
+             QColor(QStringLiteral("#ffffff")));
+
+    // Диалог: пресеты, свой вариант и отображение цветов.
+    GradientDialog dialog(QColor(QStringLiteral("#112233")),
+                          QColor(QStringLiteral("#445566")));
+    QCOMPARE(dialog.gradientStart(), QColor(QStringLiteral("#112233")));
+    QCOMPARE(dialog.gradientEnd(), QColor(QStringLiteral("#445566")));
+    auto* combo = dialog.findChild<QComboBox*>(QStringLiteral("gradientPresetCombo"));
+    auto* startButton =
+        dialog.findChild<QPushButton*>(QStringLiteral("gradientStartButton"));
+    auto* endButton = dialog.findChild<QPushButton*>(QStringLiteral("gradientEndButton"));
+    QVERIFY(combo != nullptr);
+    QVERIFY(startButton != nullptr);
+    QVERIFY(endButton != nullptr);
+    QCOMPARE(combo->count(), 5);
+    QCOMPARE(combo->currentIndex(), 4);
+    QCOMPARE(combo->itemText(0), QStringLiteral("Ночь"));
+    QCOMPARE(combo->itemText(1), QStringLiteral("Закат"));
+    QCOMPARE(combo->itemText(4), QStringLiteral("Свой вариант"));
+    QCOMPARE(startButton->text(), QStringLiteral("#112233"));
+
+    combo->setCurrentIndex(1);
+    QCOMPARE(dialog.gradientStart(), QColor(QStringLiteral("#22103a")));
+    QCOMPARE(dialog.gradientEnd(), QColor(QStringLiteral("#6b2d3c")));
+
+    dialog.setGradientColors(QColor(QStringLiteral("#abcdef")),
+                             QColor(QStringLiteral("#123456")));
+    QCOMPARE(dialog.gradientStart(), QColor(QStringLiteral("#abcdef")));
+    QCOMPARE(dialog.gradientEnd(), QColor(QStringLiteral("#123456")));
+    QCOMPARE(combo->currentIndex(), 4);
+    QCOMPARE(startButton->text(), QStringLiteral("#ABCDEF"));
+    QCOMPARE(endButton->text(), QStringLiteral("#123456"));
+
+    // MainWindow восстанавливает сохранённый пользовательский градиент.
+    QSettings settings;
+    settings.setValue(QStringLiteral("personalization/theme"), QStringLiteral("custom"));
+    settings.setValue(QStringLiteral("personalization/gradientStart"),
+                      QStringLiteral("#aa1122"));
+    settings.setValue(QStringLiteral("personalization/gradientEnd"),
+                      QStringLiteral("#334455"));
+    ThemeManager::apply(QStringLiteral("system"));
+
+    MusicLibrary library;
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats;
+    MainWindow window(engine, library, queue, store, stats);
+
+    auto* customAction = window.findChild<QAction*>(QStringLiteral("themeCustomAction"));
+    auto* darkAction = window.findChild<QAction*>(QStringLiteral("themeDarkAction"));
+    QVERIFY(customAction != nullptr);
+    QVERIFY(darkAction != nullptr);
+    QCOMPARE(customAction->text(), QStringLiteral("Свой градиент…"));
+    QVERIFY(customAction->isChecked());
+    QCOMPARE(ThemeManager::currentTheme(), QStringLiteral("custom"));
+    QCOMPARE(ThemeManager::customGradientStart(), QColor(QStringLiteral("#aa1122")));
+    QCOMPARE(ThemeManager::customGradientEnd(), QColor(QStringLiteral("#334455")));
+    QVERIFY(qApp->styleSheet().contains(QStringLiteral("#aa1122")));
+    QVERIFY(qApp->styleSheet().contains(QStringLiteral("#334455")));
+
+    // Отмена диалога возвращает ранее выбранную тему.
+    darkAction->trigger();
+    QVERIFY(darkAction->isChecked());
+    QCOMPARE(ThemeManager::currentTheme(), QStringLiteral("dark"));
+    QTimer::singleShot(0, &window, [] {
+        if (auto* modal = qobject_cast<GradientDialog*>(QApplication::activeModalWidget())) {
+            modal->reject();
+        }
+    });
+    customAction->trigger();
+    QVERIFY(darkAction->isChecked());
+    QVERIFY(!customAction->isChecked());
+    QCOMPARE(ThemeManager::currentTheme(), QStringLiteral("dark"));
+
+    AppTranslator::apply(QStringLiteral("en"));
+    QCOMPARE(customAction->text(), QStringLiteral("Custom gradient…"));
+    AppTranslator::apply(QStringLiteral("ru"));
+
+    QSettings().clear();
+    ThemeManager::apply(QStringLiteral("system"));
+    ThemeManager::setCustomGradient(ThemeManager::defaultCustomGradientStart(),
+                                    ThemeManager::defaultCustomGradientEnd());
 }
 
 void GuiTest::miniModeTogglesAndRestoresMainWindow() {

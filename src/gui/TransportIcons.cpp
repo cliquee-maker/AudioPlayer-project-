@@ -208,5 +208,12 @@ QColor transportPlayIconColor(const QPalette& palette) {
     if (theme == QStringLiteral("light")) {
         return QColor(QStringLiteral("#ffffff"));
     }
+    if (theme == QStringLiteral("custom")) {
+        const int averageLightness =
+            (ThemeManager::customGradientStart().lightness() +
+             ThemeManager::customGradientEnd().lightness()) / 2;
+        return averageLightness > 140 ? QColor(QStringLiteral("#ffffff"))
+                                      : QColor(QStringLiteral("#0f172a"));
+    }
     return palette.color(QPalette::ButtonText);
 }

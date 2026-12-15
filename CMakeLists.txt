@@ -209,6 +209,7 @@ add_library(gui STATIC
     src/gui/ControlPanel.cpp
     src/gui/DiscoveryFormatter.cpp
     src/gui/FullscreenWindow.cpp
+    src/gui/GradientDialog.cpp
     src/gui/LibraryModel.cpp
     src/gui/LibraryPanel.cpp
     src/gui/MainWindow.cpp
@@ -232,6 +233,7 @@ add_library(gui STATIC
     include/gui/ControlPanel.hpp
     include/gui/DiscoveryFormatter.hpp
     include/gui/FullscreenWindow.hpp
+    include/gui/GradientDialog.hpp
     include/gui/LibraryModel.hpp
     include/gui/LibraryPanel.hpp
     include/gui/MainWindow.hpp
