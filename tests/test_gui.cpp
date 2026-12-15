@@ -391,11 +391,20 @@ void GuiTest::transportButtonsAndClickableSeek() {
 
     QSlider* volume = panel.findChild<QSlider*>(QStringLiteral("volumeSlider"));
     QVERIFY(volume != nullptr);
+    QLabel* volumeIcon = panel.findChild<QLabel*>(QStringLiteral("volumeIcon"));
+    QVERIFY(volumeIcon != nullptr);
+    QVERIFY(!volumeIcon->pixmap().isNull());
+    QVERIFY(volumeIcon->isVisible());
     QTest::mouseClick(volume, Qt::LeftButton, Qt::NoModifier,
                       QPoint(volume->width() / 4, volume->height() / 2));
     QVERIFY(volume->value() > 5);
     QVERIFY(volume->value() < 50);
     QCOMPARE(qRound(engine.volume()), volume->value());
+    // Иконка колонки скрывается вместе с ползунком при включении ручки.
+    panel.setVolumeControlStyle(true);
+    QVERIFY(!volumeIcon->isVisible());
+    panel.setVolumeControlStyle(false);
+    QVERIFY(volumeIcon->isVisible());
 
     // С активной QSS-темой геометрия дорожки считается через style sheet —
     // клик по-прежнему должен попадать в нужную позицию.

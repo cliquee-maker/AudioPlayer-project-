@@ -15,6 +15,8 @@ enum class TransportIcon {
     Repeat,
     RepeatOne,
     Effect,
+    Volume,
+    VolumeMuted,
 };
 
 // Монохромная иконка транспорта, нарисованная векторно (без Unicode-глифов,

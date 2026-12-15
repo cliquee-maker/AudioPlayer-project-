@@ -107,6 +107,12 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     volumeSlider_->setValue(static_cast<int>(engine_.volume()));
     volumeSlider_->setFixedWidth(140);
 
+    volumeIcon_ = new QLabel(this);
+    volumeIcon_->setObjectName(QStringLiteral("volumeIcon"));
+    volumeIcon_->setAccessibleName(tr("Громкость"));
+    volumeIcon_->setAlignment(Qt::AlignCenter);
+    volumeIcon_->setFixedSize(28, 28);
+
     auto* playbackButtons = new QVBoxLayout;
     playbackButtons->setSpacing(2);
 
@@ -147,17 +153,28 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     volumeLabel_ = new QLabel(tr("Громкость"), this);
     volumeLabel_->setAlignment(Qt::AlignCenter);
 
+    // Обычный ползунок громкости с иконкой колонки слева.
+    const int sliderRowWidth = volumeIcon_->width() + 6 + volumeSlider_->width();
+    volumeSliderRow_ = new QWidget(this);
+    volumeSliderRow_->setObjectName(QStringLiteral("volumeSliderRow"));
+    volumeSliderRow_->setFixedSize(sliderRowWidth, qMax(volumeIcon_->height(), 28));
+    auto* sliderRowLayout = new QHBoxLayout(volumeSliderRow_);
+    sliderRowLayout->setContentsMargins(0, 0, 0, 0);
+    sliderRowLayout->setSpacing(6);
+    sliderRowLayout->addWidget(volumeIcon_, 0, Qt::AlignVCenter);
+    sliderRowLayout->addWidget(volumeSlider_, 1, Qt::AlignVCenter);
+
     // Высота области фиксирована по размеру ручки, чтобы нижняя панель
     // не «прыгала» при переключении вида регулятора.
     auto* volumeContent = new QWidget(this);
-    volumeContent->setFixedSize(qMax(volumeDial_->width(), volumeSlider_->width()),
+    volumeContent->setFixedSize(qMax(volumeDial_->width(), sliderRowWidth),
                                 volumeDial_->height());
     auto* volumeContentLayout = new QVBoxLayout(volumeContent);
     volumeContentLayout->setContentsMargins(0, 0, 0, 0);
     volumeContentLayout->setSpacing(0);
     volumeContentLayout->addStretch(1);
     volumeContentLayout->addWidget(volumeDial_, 0, Qt::AlignHCenter);
-    volumeContentLayout->addWidget(volumeSlider_, 0, Qt::AlignHCenter);
+    volumeContentLayout->addWidget(volumeSliderRow_, 0, Qt::AlignHCenter);
     volumeContentLayout->addStretch(1);
 
     auto* volumeBox = new QVBoxLayout;
@@ -235,6 +252,8 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
         const QString tip = tr("Громкость: %1%").arg(intVol);
         volumeDial_->setToolTip(tip);
         volumeSlider_->setToolTip(tip);
+        volumeIcon_->setToolTip(tip);
+        refreshVolumeIcon();
     });
     connect(&engine_, &AudioEngine::mediaFinished, this, &ControlPanel::handleMediaFinished);
 
@@ -250,6 +269,7 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
 void ControlPanel::changeEvent(QEvent* event) {
     if (event->type() == QEvent::LanguageChange) {
         volumeLabel_->setText(tr("Громкость"));
+        volumeIcon_->setAccessibleName(tr("Громкость"));
         prevBtn_->setToolTip(tr("Предыдущий трек"));
         stopBtn_->setToolTip(tr("Стоп"));
         nextBtn_->setToolTip(tr("Следующий трек"));
@@ -258,6 +278,7 @@ void ControlPanel::changeEvent(QEvent* event) {
         const QString tip = tr("Громкость: %1%").arg(volumeDial_->value());
         volumeDial_->setToolTip(tip);
         volumeSlider_->setToolTip(tip);
+        volumeIcon_->setToolTip(tip);
     } else if (event->type() == QEvent::PaletteChange ||
                event->type() == QEvent::StyleChange) {
         refreshIcons();
@@ -267,7 +288,9 @@ void ControlPanel::changeEvent(QEvent* event) {
 
 void ControlPanel::setVolumeControlStyle(bool useDial) {
     volumeDial_->setVisible(useDial);
+    volumeSliderRow_->setVisible(!useDial);
     volumeSlider_->setVisible(!useDial);
+    volumeIcon_->setVisible(!useDial);
 }
 
 void ControlPanel::next() {
@@ -350,6 +373,8 @@ void ControlPanel::onVolumeChanged(int value) {
     const QString tip = tr("Громкость: %1%").arg(value);
     volumeDial_->setToolTip(tip);
     volumeSlider_->setToolTip(tip);
+    volumeIcon_->setToolTip(tip);
+    refreshVolumeIcon();
 }
 
 void ControlPanel::onRepeatClicked() {
@@ -393,6 +418,17 @@ void ControlPanel::refreshIcons() {
     effectBtn_->setIcon(makeTransportIcon(TransportIcon::Effect, normal, checked));
     refreshPlayButton(engine_.isPlaying());
     refreshRepeatButton();
+    refreshVolumeIcon();
+}
+
+void ControlPanel::refreshVolumeIcon() {
+    if (volumeIcon_ == nullptr) return;
+    const bool muted = volumeSlider_ != nullptr && volumeSlider_->value() <= 0;
+    QColor color = palette().color(QPalette::ButtonText);
+    color.setAlpha(190);
+    const QIcon icon = makeTransportIcon(
+        muted ? TransportIcon::VolumeMuted : TransportIcon::Volume, color);
+    volumeIcon_->setPixmap(icon.pixmap(QSize(26, 26)));
 }
 
 void ControlPanel::refreshPlayButton(bool playing) {

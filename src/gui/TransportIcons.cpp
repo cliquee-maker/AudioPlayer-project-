@@ -134,6 +134,35 @@ void drawIcon(QPainter& painter, TransportIcon icon, const QColor& color) {
         painter.drawPath(star);
         break;
     }
+    case TransportIcon::Volume:
+    case TransportIcon::VolumeMuted: {
+        QPainterPath body;
+        body.moveTo(4.0, 9.4);
+        body.lineTo(7.6, 9.4);
+        body.lineTo(11.4, 6.0);
+        body.lineTo(11.4, 18.0);
+        body.lineTo(7.6, 14.6);
+        body.lineTo(4.0, 14.6);
+        body.closeSubpath();
+        painter.setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(body);
+
+        if (icon == TransportIcon::VolumeMuted) {
+            painter.drawLine(QPointF(14.8, 9.8), QPointF(19.4, 14.2));
+            painter.drawLine(QPointF(19.4, 9.8), QPointF(14.8, 14.2));
+        } else {
+            QPainterPath innerWave;
+            innerWave.moveTo(14.0, 9.4);
+            innerWave.quadTo(16.2, 12.0, 14.0, 14.6);
+            painter.drawPath(innerWave);
+            QPainterPath outerWave;
+            outerWave.moveTo(16.8, 7.2);
+            outerWave.quadTo(20.6, 12.0, 16.8, 16.8);
+            painter.drawPath(outerWave);
+        }
+        break;
+    }
     }
 }
 
