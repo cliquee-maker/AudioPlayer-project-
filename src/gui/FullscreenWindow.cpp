@@ -1,6 +1,8 @@
 #include "gui/FullscreenWindow.hpp"
 
 #include "audio/AudioEngine.hpp"
+#include "gui/ClickableSlider.hpp"
+#include "gui/TransportIcons.hpp"
 #include "library/Playlist.hpp"
 #include "library/Track.hpp"
 
@@ -255,31 +257,43 @@ void FullscreenWindow::setupUi() {
     artistLabel_->setWordWrap(true);
     artistLabel_->setMaximumWidth(460);
 
+    const QColor transportColor(255, 255, 255);
+    const QColor transportChecked(255, 255, 255);
+
     shuffleBtn_ = new QToolButton(leftColumn_);
     shuffleBtn_->setObjectName(QStringLiteral("fullscreenShuffleButton"));
-    shuffleBtn_->setText(QStringLiteral("🔀"));
+    shuffleBtn_->setIcon(
+        makeTransportIcon(TransportIcon::Shuffle, transportColor, transportChecked));
+    shuffleBtn_->setIconSize(QSize(18, 18));
     shuffleBtn_->setCheckable(true);
     shuffleBtn_->setChecked(playlist_.shuffle());
     shuffleBtn_->setFixedSize(36, 36);
 
     prevBtn_ = new QToolButton(leftColumn_);
     prevBtn_->setObjectName(QStringLiteral("fullscreenPrevButton"));
-    prevBtn_->setText(QStringLiteral("⏮"));
+    prevBtn_->setIcon(
+        makeTransportIcon(TransportIcon::Previous, transportColor, transportChecked));
+    prevBtn_->setIconSize(QSize(20, 20));
     prevBtn_->setFixedSize(40, 40);
 
     playBtn_ = new QToolButton(leftColumn_);
     playBtn_->setObjectName(QStringLiteral("fullscreenPlayButton"));
-    playBtn_->setText(QStringLiteral("▶"));
+    playBtn_->setIcon(makeTransportIcon(TransportIcon::Play, QColor(QStringLiteral("#141418"))));
+    playBtn_->setIconSize(QSize(24, 24));
     playBtn_->setFixedSize(46, 46);
 
     nextBtn_ = new QToolButton(leftColumn_);
     nextBtn_->setObjectName(QStringLiteral("fullscreenNextButton"));
-    nextBtn_->setText(QStringLiteral("⏭"));
+    nextBtn_->setIcon(
+        makeTransportIcon(TransportIcon::Next, transportColor, transportChecked));
+    nextBtn_->setIconSize(QSize(20, 20));
     nextBtn_->setFixedSize(40, 40);
 
     repeatBtn_ = new QToolButton(leftColumn_);
     repeatBtn_->setObjectName(QStringLiteral("fullscreenRepeatButton"));
-    repeatBtn_->setText(QStringLiteral("↻"));
+    repeatBtn_->setIcon(
+        makeTransportIcon(TransportIcon::Repeat, transportColor, transportChecked));
+    repeatBtn_->setIconSize(QSize(18, 18));
     repeatBtn_->setCheckable(true);
     repeatBtn_->setFixedSize(36, 36);
 
@@ -298,7 +312,7 @@ void FullscreenWindow::setupUi() {
     elapsedLabel_->setMinimumWidth(42);
     elapsedLabel_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
-    seekSlider_ = new QSlider(Qt::Horizontal, leftColumn_);
+    seekSlider_ = new ClickableSlider(Qt::Horizontal, leftColumn_);
     seekSlider_->setObjectName(QStringLiteral("fullscreenSeekSlider"));
     const int maxDur = static_cast<int>(
         std::min<qint64>(engine_.durationMs(), std::numeric_limits<int>::max()));
@@ -336,7 +350,7 @@ void FullscreenWindow::setupUi() {
     muteBtn_->setCheckable(true);
     muteBtn_->setFixedSize(32, 32);
 
-    volumeSlider_ = new QSlider(Qt::Horizontal, leftColumn_);
+    volumeSlider_ = new ClickableSlider(Qt::Horizontal, leftColumn_);
     volumeSlider_->setObjectName(QStringLiteral("fullscreenVolumeSlider"));
     volumeSlider_->setRange(0, 100);
     volumeSlider_->setFixedWidth(104);
@@ -622,6 +636,8 @@ void FullscreenWindow::applyStyleSheet() {
 
 void FullscreenWindow::retranslateUi() {
     shuffleBtn_->setToolTip(tr("Перемешать"));
+    prevBtn_->setToolTip(tr("Предыдущий трек"));
+    nextBtn_->setToolTip(tr("Следующий трек"));
     exitBtn_->setToolTip(tr("Выйти из полноэкранного режима"));
     lyricsToggleBtn_->setText(tr("Текст"));
     lyricsToggleBtn_->setToolTip(
@@ -837,7 +853,10 @@ void FullscreenWindow::setAdaptiveImage(const QImage& image) {
 }
 
 void FullscreenWindow::refreshPlaybackState(bool playing) {
-    playBtn_->setText(playing ? QStringLiteral("⏸") : QStringLiteral("▶"));
+    playBtn_->setIcon(makeTransportIcon(playing ? TransportIcon::Pause
+                                                : TransportIcon::Play,
+                                        QColor(QStringLiteral("#141418"))));
+    playBtn_->setToolTip(playing ? tr("Пауза") : tr("Играть"));
 }
 
 void FullscreenWindow::refreshTime(qint64 shownMs) {
@@ -846,20 +865,25 @@ void FullscreenWindow::refreshTime(qint64 shownMs) {
 }
 
 void FullscreenWindow::refreshRepeatButton() {
+    const QColor normal(255, 255, 255);
+    const QColor checkedColor(255, 255, 255);
     switch (playlist_.repeat()) {
     case Playlist::Repeat::Off:
         repeatBtn_->setChecked(false);
-        repeatBtn_->setText(QStringLiteral("↻"));
+        repeatBtn_->setIcon(
+            makeTransportIcon(TransportIcon::Repeat, normal, checkedColor));
         repeatBtn_->setToolTip(tr("Повтор: выкл"));
         break;
     case Playlist::Repeat::Track:
         repeatBtn_->setChecked(true);
-        repeatBtn_->setText(QStringLiteral("↻1"));
+        repeatBtn_->setIcon(
+            makeTransportIcon(TransportIcon::RepeatOne, normal, checkedColor));
         repeatBtn_->setToolTip(tr("Повтор: трек"));
         break;
     case Playlist::Repeat::Playlist:
         repeatBtn_->setChecked(true);
-        repeatBtn_->setText(QStringLiteral("↻"));
+        repeatBtn_->setIcon(
+            makeTransportIcon(TransportIcon::Repeat, normal, checkedColor));
         repeatBtn_->setToolTip(tr("Повтор: список"));
         break;
     }

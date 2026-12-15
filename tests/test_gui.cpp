@@ -45,6 +45,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QSlider>
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTableView>
@@ -211,6 +212,7 @@ private slots:
     void queueShowsAndEditsPlaylist();
     void autoAdvanceStopsAtEnd();
     void singleTrackDoesNotWrap();
+    void transportButtonsAndClickableSeek();
     void playlistsPanelPlaysSelected();
     void recommendationCardsShowRealCounts();
     void recommendationTrackActivationPlaysFromSelected();
@@ -332,6 +334,83 @@ void GuiTest::singleTrackDoesNotWrap() {
 
     QCOMPARE(playlist.currentIndex(), 0);
     QVERIFY(!engine.isPlaying());
+}
+
+void GuiTest::transportButtonsAndClickableSeek() {
+    AudioEngine engine;
+    Playlist playlist;
+    ControlPanel panel(engine, playlist);
+    panel.resize(900, 200);
+    panel.show();
+    QTest::qWait(20);
+
+    QToolButton* prev = childButton(panel, "prevButton");
+    QToolButton* play = childButton(panel, "playButton");
+    QToolButton* stop = childButton(panel, "stopButton");
+    QToolButton* next = childButton(panel, "nextButton");
+    QToolButton* repeat = childButton(panel, "repeatButton");
+    QToolButton* shuffle = childButton(panel, "shuffleButton");
+    QToolButton* effect = childButton(panel, "effectButton");
+    QVERIFY(prev != nullptr);
+    QVERIFY(play != nullptr);
+    QVERIFY(stop != nullptr);
+    QVERIFY(next != nullptr);
+    QVERIFY(repeat != nullptr);
+    QVERIFY(shuffle != nullptr);
+    QVERIFY(effect != nullptr);
+
+    // Кнопки теперь рисуются иконками, а не Unicode-символами.
+    for (QToolButton* button : {prev, play, stop, next, repeat, shuffle, effect}) {
+        QVERIFY(!button->icon().isNull());
+        QVERIFY(button->text().isEmpty());
+    }
+    // Центральная play/pause заметно крупнее соседних кнопок.
+    QVERIFY(play->width() >= 48);
+    QVERIFY(play->height() >= 48);
+    QVERIFY(play->width() > prev->width());
+
+    QSlider* seek = panel.findChild<QSlider*>(QStringLiteral("seekSlider"));
+    QVERIFY(seek != nullptr);
+    seek->setRange(0, 100000);
+    seek->setValue(0);
+
+    QSignalSpy seekSpy(&engine, &AudioEngine::seeked);
+    const int seekY = seek->height() / 2;
+    QTest::mouseClick(seek, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(seek->width() * 3 / 4, seekY));
+    QVERIFY(seek->value() > 60000);
+    QVERIFY(seek->value() < 95000);
+    QCOMPARE(seekSpy.count(), 1);
+
+    // Повторный клик переносит ползунок в новую точку, включая левую часть.
+    QTest::mouseClick(seek, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(seek->width() / 4, seekY));
+    QVERIFY(seek->value() > 5000);
+    QVERIFY(seek->value() < 45000);
+    QCOMPARE(seekSpy.count(), 2);
+
+    QSlider* volume = panel.findChild<QSlider*>(QStringLiteral("volumeSlider"));
+    QVERIFY(volume != nullptr);
+    QTest::mouseClick(volume, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(volume->width() / 4, volume->height() / 2));
+    QVERIFY(volume->value() > 5);
+    QVERIFY(volume->value() < 50);
+    QCOMPARE(qRound(engine.volume()), volume->value());
+
+    // С активной QSS-темой геометрия дорожки считается через style sheet —
+    // клик по-прежнему должен попадать в нужную позицию.
+    ThemeManager::apply(QStringLiteral("dark"));
+    QApplication::processEvents();
+    seek->setValue(0);
+    seekSpy.clear();
+    QTest::mouseClick(seek, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(seek->width() * 3 / 4, seek->height() / 2));
+    QVERIFY(seek->value() > 60000);
+    QVERIFY(seek->value() < 95000);
+    QCOMPARE(seekSpy.count(), 1);
+    QVERIFY(!play->icon().isNull());
+    ThemeManager::apply(QStringLiteral("system"));
+    QApplication::processEvents();
 }
 
 void GuiTest::playlistsPanelPlaysSelected() {

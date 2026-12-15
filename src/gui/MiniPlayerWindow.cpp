@@ -1,7 +1,9 @@
 #include "gui/MiniPlayerWindow.hpp"
 
 #include "audio/AudioEngine.hpp"
+#include "gui/ClickableSlider.hpp"
 #include "gui/ThemeManager.hpp"
+#include "gui/TransportIcons.hpp"
 #include "library/Playlist.hpp"
 #include "library/Track.hpp"
 
@@ -65,21 +67,29 @@ MiniPlayerWindow::MiniPlayerWindow(AudioEngine& engine, Playlist& playlist,
 
     prevBtn_ = new QToolButton(this);
     prevBtn_->setObjectName(QStringLiteral("miniPrevButton"));
-    prevBtn_->setText(QStringLiteral("⏮"));
+    prevBtn_->setProperty("transportStyle", QStringLiteral("icon"));
+    prevBtn_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    prevBtn_->setAutoRaise(true);
+    prevBtn_->setIconSize(QSize(18, 18));
 
     playBtn_ = new QToolButton(this);
     playBtn_->setObjectName(QStringLiteral("miniPlayButton"));
-    playBtn_->setText(QStringLiteral("▶"));
+    playBtn_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    playBtn_->setIconSize(QSize(16, 16));
 
     nextBtn_ = new QToolButton(this);
     nextBtn_->setObjectName(QStringLiteral("miniNextButton"));
-    nextBtn_->setText(QStringLiteral("⏭"));
+    nextBtn_->setProperty("transportStyle", QStringLiteral("icon"));
+    nextBtn_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    nextBtn_->setAutoRaise(true);
+    nextBtn_->setIconSize(QSize(18, 18));
 
     for (QToolButton* btn : {prevBtn_, playBtn_, nextBtn_}) {
-        btn->setFixedSize(30, 28);
+        btn->setFixedSize(30, 30);
     }
 
-    seekSlider_ = new QSlider(Qt::Horizontal, this);
+    seekSlider_ = new ClickableSlider(Qt::Horizontal, this);
+    seekSlider_->setObjectName(QStringLiteral("miniSeekSlider"));
     seekSlider_->setRange(0, static_cast<int>(engine_.durationMs()));
     seekSlider_->setValue(static_cast<int>(engine_.positionMs()));
 
@@ -128,6 +138,12 @@ MiniPlayerWindow::MiniPlayerWindow(AudioEngine& engine, Playlist& playlist,
         seeking_ = false;
         engine_.seek(seekSlider_->value());
     });
+    if (auto* clickableSeek = qobject_cast<ClickableSlider*>(seekSlider_)) {
+        connect(clickableSeek, &ClickableSlider::clickedValue, this, [this](int ms) {
+            refreshTime(ms);
+            engine_.seek(ms);
+        });
+    }
 
     connect(&engine_, &AudioEngine::stateChanged, this, &MiniPlayerWindow::refreshState);
     connect(&engine_, &AudioEngine::durationChanged, this, [this](qint64 ms) {
@@ -159,6 +175,7 @@ MiniPlayerWindow::MiniPlayerWindow(AudioEngine& engine, Playlist& playlist,
         }
     });
 
+    refreshIcons();
     retranslateUi();
     refreshTrack();
     refreshState(engine_.isPlaying());
@@ -195,7 +212,9 @@ void MiniPlayerWindow::keyPressEvent(QKeyEvent* event) {
 void MiniPlayerWindow::changeEvent(QEvent* event) {
     if (event->type() == QEvent::LanguageChange) {
         retranslateUi();
-    } else if (event->type() == QEvent::StyleChange) {
+    } else if (event->type() == QEvent::StyleChange ||
+               event->type() == QEvent::PaletteChange) {
+        refreshIcons();
         syncAdaptiveThemeState();
     }
     QWidget::changeEvent(event);
@@ -278,7 +297,18 @@ void MiniPlayerWindow::refreshTrack() {
 }
 
 void MiniPlayerWindow::refreshState(bool playing) {
-    playBtn_->setText(playing ? QStringLiteral("⏸") : QStringLiteral("▶"));
+    playBtn_->setIcon(makeTransportIcon(playing ? TransportIcon::Pause
+                                                : TransportIcon::Play,
+                                        transportPlayIconColor(palette())));
+    playBtn_->setToolTip(playing ? tr("Пауза") : tr("Играть"));
+}
+
+void MiniPlayerWindow::refreshIcons() {
+    const QColor normal = palette().color(QPalette::ButtonText);
+    const QColor checked = palette().color(QPalette::Highlight);
+    prevBtn_->setIcon(makeTransportIcon(TransportIcon::Previous, normal, checked));
+    nextBtn_->setIcon(makeTransportIcon(TransportIcon::Next, normal, checked));
+    refreshState(engine_.isPlaying());
 }
 
 void MiniPlayerWindow::refreshTime(qint64 shownMs) {
@@ -288,6 +318,8 @@ void MiniPlayerWindow::refreshTime(qint64 shownMs) {
 }
 
 void MiniPlayerWindow::retranslateUi() {
+    prevBtn_->setToolTip(tr("Предыдущий трек"));
+    nextBtn_->setToolTip(tr("Следующий трек"));
     expandBtn_->setToolTip(tr("Развернуть окно плеера"));
     if (playlist_.current() == nullptr) {
         titleLabel_->setText(tr("—"));

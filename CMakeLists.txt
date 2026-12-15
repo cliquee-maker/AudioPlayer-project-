@@ -205,6 +205,7 @@ add_library(gui STATIC
     src/gui/AdaptiveBackdrop.cpp
     src/gui/AlbumCoverWidget.cpp
     src/gui/AppTranslator.cpp
+    src/gui/ClickableSlider.cpp
     src/gui/ControlPanel.cpp
     src/gui/DiscoveryFormatter.cpp
     src/gui/FullscreenWindow.cpp
@@ -219,6 +220,7 @@ add_library(gui STATIC
     src/gui/SimulatedVisualSource.cpp
     src/gui/ThemeManager.cpp
     src/gui/TrackInfoPanel.cpp
+    src/gui/TransportIcons.cpp
     src/gui/Visualizer.cpp
     src/gui/VolumeDial.cpp
     # Заголовки лежат в include/gui/, а не рядом с .cpp — перечисляем явно,
@@ -226,6 +228,7 @@ add_library(gui STATIC
     include/gui/AdaptiveBackdrop.hpp
     include/gui/AlbumCoverWidget.hpp
     include/gui/AppTranslator.hpp
+    include/gui/ClickableSlider.hpp
     include/gui/ControlPanel.hpp
     include/gui/DiscoveryFormatter.hpp
     include/gui/FullscreenWindow.hpp
@@ -240,6 +243,7 @@ add_library(gui STATIC
     include/gui/SimulatedVisualSource.hpp
     include/gui/ThemeManager.hpp
     include/gui/TrackInfoPanel.hpp
+    include/gui/TransportIcons.hpp
     include/gui/Visualizer.hpp
     include/gui/VolumeDial.hpp
     include/gui/IVisualSource.hpp

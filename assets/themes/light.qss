@@ -181,22 +181,69 @@ QToolButton:checked {
     color: #1d4ed8;
 }
 
-QToolButton#playButton, QToolButton#miniPlayButton {
-    background: qlineargradient(
-        x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(96, 165, 250, 210),
-        stop:1 rgba(59, 130, 246, 220)
-    );
-    border: 1px solid rgba(147, 197, 253, 220);
-    color: #ffffff;
-    font-weight: bold;
+QToolButton[transportStyle="icon"] {
+    background: transparent;
+    border: none;
+    border-radius: 18px;
+    padding: 0;
 }
 
-QToolButton#playButton:hover, QToolButton#miniPlayButton:hover {
+QToolButton[transportStyle="icon"]:hover {
+    background-color: rgba(15, 23, 42, 16);
+    border: none;
+}
+
+QToolButton[transportStyle="icon"]:pressed {
+    background-color: rgba(15, 23, 42, 30);
+}
+
+QToolButton[transportStyle="icon"]:checked {
+    background-color: rgba(59, 130, 246, 34);
+    border: none;
+}
+
+QToolButton[transportStyle="icon"]:disabled {
+    background: transparent;
+    border: none;
+}
+
+QToolButton#playButton {
     background: qlineargradient(
         x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(79, 150, 246, 235),
-        stop:1 rgba(37, 99, 235, 240)
+        stop:0 #60a5fa,
+        stop:1 #3b82f6
+    );
+    border: none;
+    border-radius: 26px;
+    padding: 0;
+    color: #ffffff;
+}
+
+QToolButton#playButton:hover {
+    background: qlineargradient(
+        x1:0, y1:0, x2:0, y2:1,
+        stop:0 #4f96f6,
+        stop:1 #2563eb
+    );
+}
+
+QToolButton#miniPlayButton {
+    background: qlineargradient(
+        x1:0, y1:0, x2:0, y2:1,
+        stop:0 #60a5fa,
+        stop:1 #3b82f6
+    );
+    border: none;
+    border-radius: 15px;
+    padding: 0;
+    color: #ffffff;
+}
+
+QToolButton#miniPlayButton:hover {
+    background: qlineargradient(
+        x1:0, y1:0, x2:0, y2:1,
+        stop:0 #4f96f6,
+        stop:1 #2563eb
     );
 }
 

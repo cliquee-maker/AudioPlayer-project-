@@ -40,6 +40,7 @@ protected:
 private:
     void refreshTrack();
     void refreshState(bool playing);
+    void refreshIcons();
     void refreshTime(qint64 shownMs);
     void retranslateUi();
     void syncAdaptiveThemeState();

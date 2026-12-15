@@ -43,6 +43,8 @@ private slots:
 
 private:
     void refreshRepeatButton();
+    void refreshIcons();
+    void refreshPlayButton(bool playing);
     void refreshTimeLabel(qint64 shownMs);
 
     AudioEngine& engine_;

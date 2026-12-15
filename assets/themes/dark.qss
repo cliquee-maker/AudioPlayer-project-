@@ -181,24 +181,54 @@ QToolButton:checked {
     color: #ffffff;
 }
 
-QToolButton#playButton, QToolButton#miniPlayButton {
-    background: qlineargradient(
-        x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(130, 195, 255, 115),
-        stop:1 rgba(90, 155, 240, 115)
-    );
-    border: 1px solid rgba(190, 225, 255, 155);
-    color: #ffffff;
-    font-weight: bold;
+QToolButton[transportStyle="icon"] {
+    background: transparent;
+    border: none;
+    border-radius: 18px;
+    padding: 0;
 }
 
-QToolButton#playButton:hover, QToolButton#miniPlayButton:hover {
-    background: qlineargradient(
-        x1:0, y1:0, x2:0, y2:1,
-        stop:0 rgba(145, 205, 255, 155),
-        stop:1 rgba(105, 170, 250, 155)
-    );
-    border-color: rgba(215, 238, 255, 200);
+QToolButton[transportStyle="icon"]:hover {
+    background-color: rgba(255, 255, 255, 26);
+    border: none;
+}
+
+QToolButton[transportStyle="icon"]:pressed {
+    background-color: rgba(255, 255, 255, 12);
+}
+
+QToolButton[transportStyle="icon"]:checked {
+    background-color: rgba(124, 196, 255, 34);
+    border: none;
+}
+
+QToolButton[transportStyle="icon"]:disabled {
+    background: transparent;
+    border: none;
+}
+
+QToolButton#playButton {
+    background: #f8fafc;
+    border: none;
+    border-radius: 26px;
+    padding: 0;
+    color: #0f172a;
+}
+
+QToolButton#playButton:hover {
+    background: #ffffff;
+}
+
+QToolButton#miniPlayButton {
+    background: #f8fafc;
+    border: none;
+    border-radius: 15px;
+    padding: 0;
+    color: #0f172a;
+}
+
+QToolButton#miniPlayButton:hover {
+    background: #ffffff;
 }
 
 QSlider::groove:horizontal {
