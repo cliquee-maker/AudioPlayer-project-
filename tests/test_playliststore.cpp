@@ -25,6 +25,8 @@ private slots:
     void createRejectsBlankAndDuplicate();
     void ensureRecommendedIsIdempotent();
     void addTrackGrowsPlaylistAndEmits();
+    void removeTrackRemovesSelectedEntry();
+    void removePlaylistOnlyRemovesUserPlaylist();
     void saveLoadRoundTrip();
     void loadFailureLeavesStoreUntouched();
 };
@@ -93,6 +95,48 @@ void PlaylistStoreTest::addTrackGrowsPlaylistAndEmits() {
     QCOMPARE(entry->playlist->size(), 1);
     QCOMPARE(entry->playlist->at(0).title, QStringLiteral("song"));
     QCOMPARE(changed.count(), 1);
+}
+
+void PlaylistStoreTest::removeTrackRemovesSelectedEntry() {
+    PlaylistStore store;
+    QVERIFY(store.create(QStringLiteral("Вечер")));
+    QVERIFY(store.addTrack(QStringLiteral("Вечер"), makeTrack(QStringLiteral("a"))));
+    QVERIFY(store.addTrack(QStringLiteral("Вечер"), makeTrack(QStringLiteral("b"))));
+
+    QSignalSpy changed(&store, &PlaylistStore::changed);
+    QVERIFY(!store.removeTrack(QStringLiteral("нет такого"), 0));
+    QVERIFY(!store.removeTrack(QStringLiteral("Вечер"), -1));
+    QVERIFY(!store.removeTrack(QStringLiteral("Вечер"), 2));
+    QCOMPARE(changed.count(), 0);
+
+    QVERIFY(store.removeTrack(QStringLiteral("вечер"), 0));
+    const PlaylistStore::Entry* entry = store.find(QStringLiteral("Вечер"));
+    QVERIFY(entry != nullptr);
+    QCOMPARE(entry->playlist->size(), 1);
+    QCOMPARE(entry->playlist->at(0).title, QStringLiteral("b"));
+    QCOMPARE(changed.count(), 1);
+}
+
+void PlaylistStoreTest::removePlaylistOnlyRemovesUserPlaylist() {
+    PlaylistStore store;
+    store.ensureRecommended();
+    QVERIFY(store.create(QStringLiteral("Утро")));
+    QVERIFY(store.addTrack(QStringLiteral("Утро"), makeTrack(QStringLiteral("song"))));
+
+    QSignalSpy changed(&store, &PlaylistStore::changed);
+    // Рекомендательные папки и несуществующие имена не удаляются.
+    QVERIFY(!store.removePlaylist(QStringLiteral("Для вечера")));
+    QVERIFY(!store.removePlaylist(QStringLiteral("нет такого")));
+    QCOMPARE(changed.count(), 0);
+    QCOMPARE(static_cast<int>(store.playlists().size()), 5);
+
+    QVERIFY(store.removePlaylist(QStringLiteral("  утро  ")));
+    QVERIFY(store.find(QStringLiteral("Утро")) == nullptr);
+    QCOMPARE(static_cast<int>(store.playlists().size()), 4);
+    QCOMPARE(changed.count(), 1);
+
+    // Имя удалённого плейлиста можно использовать снова.
+    QVERIFY(store.create(QStringLiteral("Утро")));
 }
 
 void PlaylistStoreTest::saveLoadRoundTrip() {

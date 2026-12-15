@@ -38,6 +38,8 @@ public:
 
     bool create(const QString& name, Kind kind = Kind::User);
     bool addTrack(const QString& name, const Track& track);
+    bool removeTrack(const QString& name, int index);
+    bool removePlaylist(const QString& name);
     void ensureRecommended();
 
     // Наполняет рекомендательные папки полками движка по id полки. Папка,

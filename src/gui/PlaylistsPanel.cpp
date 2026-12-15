@@ -48,11 +48,18 @@ PlaylistsPanel::PlaylistsPanel(PlaylistStore& store, QWidget* parent)
     auto* createButton = new QPushButton(tr("Создать плейлист"), this);
     connect(createButton, &QPushButton::clicked, this, &PlaylistsPanel::createPlaylist);
 
+    deletePlaylistButton_ = new QPushButton(tr("Удалить плейлист"), this);
+    deletePlaylistButton_->setObjectName(QStringLiteral("deletePlaylistButton"));
+    deletePlaylistButton_->setEnabled(false);
+    connect(deletePlaylistButton_, &QPushButton::clicked, this,
+            &PlaylistsPanel::deletePlaylist);
+
     auto* header = new QHBoxLayout;
     header->setSpacing(8);
     header->addWidget(title);
     header->addStretch(1);
     header->addWidget(createButton);
+    header->addWidget(deletePlaylistButton_);
     header->addWidget(backButton);
 
     auto* hint = new QLabel(
@@ -76,10 +83,20 @@ PlaylistsPanel::PlaylistsPanel(PlaylistStore& store, QWidget* parent)
     playButton_->setObjectName(QStringLiteral("playPlaylistButton"));
     playButton_->setEnabled(false);
 
+    deleteTrackButton_ = new QPushButton(tr("Удалить трек"), this);
+    deleteTrackButton_->setObjectName(QStringLiteral("deleteTrackButton"));
+    deleteTrackButton_->setEnabled(false);
+
+    auto* trackButtons = new QHBoxLayout;
+    trackButtons->setSpacing(6);
+    trackButtons->addWidget(addTracksButton_);
+    trackButtons->addWidget(deleteTrackButton_);
+    trackButtons->addWidget(playButton_);
+    trackButtons->addStretch(1);
+
     auto* right = new QVBoxLayout;
     right->setSpacing(6);
-    right->addWidget(addTracksButton_, 0, Qt::AlignLeft);
-    right->addWidget(playButton_, 0, Qt::AlignLeft);
+    right->addLayout(trackButtons);
     right->addWidget(tracks_, 1);
 
     auto* lists = new QHBoxLayout;
@@ -96,7 +113,11 @@ PlaylistsPanel::PlaylistsPanel(PlaylistStore& store, QWidget* parent)
 
     connect(playlists_, &QListWidget::currentRowChanged, this,
             [this] { refreshTracks(); });
+    connect(tracks_, &QListWidget::currentRowChanged, this,
+            [this] { updateButtons(); });
     connect(addTracksButton_, &QPushButton::clicked, this, &PlaylistsPanel::addTracks);
+    connect(deleteTrackButton_, &QPushButton::clicked, this,
+            &PlaylistsPanel::deleteTrack);
     connect(playButton_, &QPushButton::clicked, this, [this] {
         const QString name = selectedName();
         if (!name.isEmpty()) emit playRequested(name);
@@ -116,8 +137,13 @@ PlaylistsPanel::PlaylistsPanel(PlaylistStore& store, QWidget* parent)
 
                 QMenu menu(this);
                 QAction* queue = menu.addAction(tr("Добавить в очередь"));
-                if (menu.exec(tracks_->viewport()->mapToGlobal(pos)) == queue) {
+                menu.addSeparator();
+                QAction* remove = menu.addAction(tr("Удалить трек"));
+                QAction* chosen = menu.exec(tracks_->viewport()->mapToGlobal(pos));
+                if (chosen == queue) {
                     emit trackQueueRequested(name, row);
+                } else if (chosen == remove) {
+                    store_.removeTrack(name, row);
                 }
             });
     connect(&store_, &PlaylistStore::changed, this, &PlaylistsPanel::refresh);
@@ -126,11 +152,13 @@ PlaylistsPanel::PlaylistsPanel(PlaylistStore& store, QWidget* parent)
         title->setText(tr("Мои плейлисты"));
         backButton->setText(tr("К каталогу"));
         createButton->setText(tr("Создать плейлист"));
+        deletePlaylistButton_->setText(tr("Удалить плейлист"));
         hint->setText(
             tr("Выберите плейлист и нажмите «Добавить треки…» либо используйте "
                "ПКМ в каталоге."));
         addTracksButton_->setText(tr("Добавить треки…"));
         playButton_->setText(tr("Играть"));
+        deleteTrackButton_->setText(tr("Удалить трек"));
     };
 
     refresh();
@@ -164,6 +192,11 @@ void PlaylistsPanel::createPlaylist() {
     }
 }
 
+void PlaylistsPanel::deletePlaylist() {
+    const QString name = selectedName();
+    if (!name.isEmpty()) store_.removePlaylist(name);
+}
+
 void PlaylistsPanel::addTracks() {
     if (selectedName().isEmpty()) return;
     QSettings settings;
@@ -187,6 +220,13 @@ void PlaylistsPanel::addFiles(const QStringList& files) {
         // Дубликаты разрешены: фильтр и уникальность — задача вызывающего.
         store_.addTrack(name, track);
     }
+}
+
+void PlaylistsPanel::deleteTrack() {
+    const QString name = selectedName();
+    const int row = tracks_->currentRow();
+    if (name.isEmpty() || row < 0) return;
+    store_.removeTrack(name, row);
 }
 
 QString PlaylistsPanel::selectedName() const {
@@ -227,4 +267,12 @@ void PlaylistsPanel::refreshTracks() {
     }
     addTracksButton_->setEnabled(entry != nullptr);
     playButton_->setEnabled(count > 0);
+    updateButtons();
+}
+
+void PlaylistsPanel::updateButtons() {
+    const bool hasPlaylist = !selectedName().isEmpty();
+    const bool hasTrack = hasPlaylist && tracks_->currentRow() >= 0;
+    deletePlaylistButton_->setEnabled(hasPlaylist);
+    deleteTrackButton_->setEnabled(hasTrack);
 }

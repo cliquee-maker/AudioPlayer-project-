@@ -214,6 +214,7 @@ private slots:
     void recommendationTrackActivationPlaysFromSelected();
     void libraryContextMenuActions();
     void playlistPanelAddsFilesAndQueuesTrack();
+    void playlistPanelDeletesTracksAndPlaylists();
     void mainWindowDoesNotRestoreLibraryAsQueue();
     void playingPlaylistReplacesPreviousQueue();
     void activatingCatalogTrackBuildsAndShufflesQueue();
@@ -591,6 +592,52 @@ void GuiTest::playlistPanelAddsFilesAndQueuesTrack() {
     QCOMPARE(queued.count(), 1);
     QCOMPARE(queued.at(0).at(0).toString(), QStringLiteral("Вечер"));
     QCOMPARE(queued.at(0).at(1).toInt(), 1);
+}
+
+void GuiTest::playlistPanelDeletesTracksAndPlaylists() {
+    PlaylistStore store;
+    QVERIFY(store.create(QStringLiteral("Вечер")));
+    QVERIFY(store.addTrack(QStringLiteral("Вечер"), makeTrack(QStringLiteral("a"))));
+    QVERIFY(store.addTrack(QStringLiteral("Вечер"), makeTrack(QStringLiteral("b"))));
+    QVERIFY(store.create(QStringLiteral("Утро")));
+    QVERIFY(store.addTrack(QStringLiteral("Утро"), makeTrack(QStringLiteral("c"))));
+
+    PlaylistsPanel panel(store);
+    QListWidget* playlists = childList(panel, "playlistsList");
+    QListWidget* tracks = childList(panel, "playlistTracksList");
+    auto* deletePlaylist =
+        panel.findChild<QPushButton*>(QStringLiteral("deletePlaylistButton"));
+    auto* deleteTrack =
+        panel.findChild<QPushButton*>(QStringLiteral("deleteTrackButton"));
+    QVERIFY(playlists != nullptr);
+    QVERIFY(tracks != nullptr);
+    QVERIFY(deletePlaylist != nullptr);
+    QVERIFY(deleteTrack != nullptr);
+
+    QCOMPARE(playlists->count(), 2);
+    QCOMPARE(tracks->count(), 2);
+    QVERIFY(deletePlaylist->isEnabled());
+    QVERIFY(!deleteTrack->isEnabled());  // трек ещё не выбран
+
+    tracks->setCurrentRow(1);
+    QVERIFY(deleteTrack->isEnabled());
+    deleteTrack->click();
+    const PlaylistStore::Entry* evening = store.find(QStringLiteral("Вечер"));
+    QVERIFY(evening != nullptr);
+    QCOMPARE(evening->playlist->size(), 1);
+    QCOMPARE(evening->playlist->at(0).title, QStringLiteral("a"));
+    QCOMPARE(tracks->count(), 1);
+    QVERIFY(playlists->item(0)->text().contains(QStringLiteral("Треков: 1")));
+    QVERIFY(!deleteTrack->isEnabled());
+
+    playlists->setCurrentRow(1);
+    QCOMPARE(tracks->count(), 1);
+    deletePlaylist->click();
+    QVERIFY(store.find(QStringLiteral("Утро")) == nullptr);
+    QCOMPARE(playlists->count(), 1);
+    QCOMPARE(playlists->currentRow(), 0);
+    QCOMPARE(tracks->count(), 1);
+    QVERIFY(tracks->item(0)->text().contains(QStringLiteral("a")));
 }
 
 void GuiTest::mainWindowDoesNotRestoreLibraryAsQueue() {

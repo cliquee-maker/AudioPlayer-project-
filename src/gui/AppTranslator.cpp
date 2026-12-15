@@ -189,6 +189,8 @@ const QHash<QByteArray, QString>& englishTable() {
         {"Мои плейлисты", QStringLiteral("My playlists")},
         {"К каталогу", QStringLiteral("Back to catalog")},
         {"Создать плейлист", QStringLiteral("Create playlist")},
+        {"Удалить плейлист", QStringLiteral("Delete playlist")},
+        {"Удалить трек", QStringLiteral("Delete track")},
         {"Выберите плейлист и нажмите «Добавить треки…» либо используйте "
          "ПКМ в каталоге.",
          QStringLiteral("Select a playlist and click \"Add tracks…\", or right-click a track in the catalog.")},

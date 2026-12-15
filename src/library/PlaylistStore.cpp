@@ -94,6 +94,28 @@ bool PlaylistStore::addTrack(const QString& name, const Track& track) {
     return true;
 }
 
+bool PlaylistStore::removeTrack(const QString& name, int index) {
+    const Entry* entry = find(name);
+    if (entry == nullptr || entry->kind != Kind::User) return false;
+    if (index < 0 || index >= entry->playlist->size()) return false;
+    entry->playlist->removeAt(index);
+    return true;
+}
+
+bool PlaylistStore::removePlaylist(const QString& name) {
+    const QString trimmed = name.trimmed();
+    for (auto it = playlists_.begin(); it != playlists_.end(); ++it) {
+        if (it->name.compare(trimmed, Qt::CaseInsensitive) != 0) continue;
+        if (it->kind != Kind::User) return false;
+        Playlist* playlist = it->playlist;
+        playlists_.erase(it);
+        delete playlist;
+        emit changed();
+        return true;
+    }
+    return false;
+}
+
 void PlaylistStore::ensureRecommended() {
     // Создаются пустыми: applyRecommendations() наполняет их после пересборки.
     for (const RecommendedFolder& folder : recommendedFolders()) {
