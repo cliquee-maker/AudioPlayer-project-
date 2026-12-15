@@ -521,6 +521,18 @@ void MainWindow::setupConnections() {
         if (sourceRow < 0 || sourceRow >= static_cast<int>(tracks.size())) return;
         appendTrackToQueue(tracks[static_cast<std::size_t>(sourceRow)]);
     });
+    connect(libraryPanel_, &LibraryPanel::albumPlaylistRequested, this,
+            &MainWindow::addLibraryTracksToPlaylist);
+    connect(libraryPanel_, &LibraryPanel::albumQueued, this,
+            [this](const QList<int>& sourceRows) {
+                const auto& tracks = library_.tracks();
+                for (int sourceRow : sourceRows) {
+                    if (sourceRow < 0 || sourceRow >= static_cast<int>(tracks.size())) {
+                        continue;
+                    }
+                    appendTrackToQueue(tracks[static_cast<std::size_t>(sourceRow)]);
+                }
+            });
 
     const auto queuePlaylistTrack = [this](const QString& name, int trackIndex) {
         const PlaylistStore::Entry* entry = store_.find(name);
@@ -545,6 +557,24 @@ void MainWindow::setupConnections() {
         playlist_.replaceTracks(tracks);
         engine_.play();
     });
+    connect(libraryPanel_, &LibraryPanel::albumActivated, this,
+            [this](const QList<int>& sourceRows) {
+                const auto& allTracks = library_.tracks();
+                std::vector<Track> albumTracks;
+                albumTracks.reserve(static_cast<std::size_t>(sourceRows.size()));
+                for (int sourceRow : sourceRows) {
+                    if (sourceRow < 0 ||
+                        sourceRow >= static_cast<int>(allTracks.size())) {
+                        continue;
+                    }
+                    albumTracks.push_back(
+                        allTracks[static_cast<std::size_t>(sourceRow)]);
+                }
+                if (albumTracks.empty()) return;
+                engine_.stop();
+                playlist_.replaceTracks(albumTracks);
+                engine_.play();
+            });
 
 #ifdef AUDIOPLAYER_HAS_MPRIS
     auto* mpris = new MprisController(engine_, playlist_, this);
@@ -717,8 +747,18 @@ void MainWindow::appendTrackToQueue(const Track& track) {
 }
 
 void MainWindow::addLibraryTrackToPlaylist(int sourceRow) {
+    addLibraryTracksToPlaylist(QList<int>{sourceRow});
+}
+
+void MainWindow::addLibraryTracksToPlaylist(const QList<int>& sourceRows) {
     const auto& tracks = library_.tracks();
-    if (sourceRow < 0 || sourceRow >= static_cast<int>(tracks.size())) return;
+    QList<int> validRows;
+    for (int sourceRow : sourceRows) {
+        if (sourceRow >= 0 && sourceRow < static_cast<int>(tracks.size())) {
+            validRows.append(sourceRow);
+        }
+    }
+    if (validRows.isEmpty()) return;
 
     QStringList names;
     for (const PlaylistStore::Entry& entry : store_.playlists()) {
@@ -733,7 +773,9 @@ void MainWindow::addLibraryTrackToPlaylist(int sourceRow) {
     const QString name = QInputDialog::getItem(this, tr("Добавить в плейлист"),
                                                tr("Плейлист:"), names, 0, false, &ok);
     if (!ok) return;
-    store_.addTrack(name, tracks[static_cast<std::size_t>(sourceRow)]);
+    for (int sourceRow : validRows) {
+        store_.addTrack(name, tracks[static_cast<std::size_t>(sourceRow)]);
+    }
 }
 
 void MainWindow::applyDetailsExpanded(bool expanded) {

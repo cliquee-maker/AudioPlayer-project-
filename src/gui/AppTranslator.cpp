@@ -145,6 +145,10 @@ const QHash<QByteArray, QString>& englishTable() {
         {"Выберите папку с музыкой", QStringLiteral("Choose music folder")},
         {"Добавить в очередь", QStringLiteral("Add to queue")},
         {"Добавить в плейлист…", QStringLiteral("Add to playlist…")},
+        {"Все треки", QStringLiteral("All tracks")},
+        {"Альбомы", QStringLiteral("Albums")},
+        {"Без альбома", QStringLiteral("Unknown album")},
+        {"Вид каталога", QStringLiteral("Catalog view")},
 
         // --- ControlPanel, Visualizer, VolumeDial ---
         {"Громкость", QStringLiteral("Volume")},

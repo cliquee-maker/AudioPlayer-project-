@@ -6,6 +6,7 @@
 #include "lyrics/LyricsTypes.hpp"
 
 #include <QElapsedTimer>
+#include <QList>
 #include <QMainWindow>
 #include <QStringList>
 
@@ -74,6 +75,7 @@ private:
     void playStoredPlaylist(const QString& name, int startIndex);
     void appendTrackToQueue(const Track& track);
     void addLibraryTrackToPlaylist(int sourceRow);
+    void addLibraryTracksToPlaylist(const QList<int>& sourceRows);
     void applyDetailsExpanded(bool expanded);
     void showDetailsMenu(const QPoint& globalPos);
 

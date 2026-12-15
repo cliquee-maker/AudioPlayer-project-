@@ -29,6 +29,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QBuffer>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDataStream>
 #include <QDir>
@@ -44,6 +45,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTableView>
 #include <QTemporaryDir>
@@ -213,6 +215,8 @@ private slots:
     void recommendationCardsShowRealCounts();
     void recommendationTrackActivationPlaysFromSelected();
     void libraryContextMenuActions();
+    void catalogSwitchesBetweenTracksAndAlbumsView();
+    void albumActivationReplacesQueueWithAlbumTracks();
     void playlistPanelAddsFilesAndQueuesTrack();
     void playlistPanelDeletesTracksAndPlaylists();
     void mainWindowDoesNotRestoreLibraryAsQueue();
@@ -540,6 +544,141 @@ void GuiTest::libraryContextMenuActions() {
     QVERIFY(chooseMenuItem(view->viewport(), pos, QStringLiteral("Добавить в плейлист…")));
     QCOMPARE(toPlaylist.count(), 1);
     QCOMPARE(toPlaylist.at(0).at(0).toInt(), 0);
+}
+
+void GuiTest::catalogSwitchesBetweenTracksAndAlbumsView() {
+    QSettings().remove(QStringLiteral("library/viewMode"));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString musicDir = dir.filePath(QStringLiteral("music"));
+    QVERIFY(QDir().mkpath(musicDir));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/roads.wav"),
+                           "Roads", "Portishead", "Dummy"));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/glory.wav"),
+                           "Glory Box", "Portishead", "Dummy"));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/teardrop.wav"),
+                           "Teardrop", "Massive Attack", "Mezzanine"));
+
+    MusicLibrary library;
+    library.scan(pathFromDb(musicDir));
+    QCOMPARE(static_cast<int>(library.tracks().size()), 3);
+
+    LibraryPanel panel(library);
+    panel.resize(900, 600);
+    panel.show();
+    QTest::qWait(20);
+
+    auto* modeCombo =
+        panel.findChild<QComboBox*>(QStringLiteral("catalogViewModeCombo"));
+    auto* stack =
+        panel.findChild<QStackedWidget*>(QStringLiteral("libraryViewStack"));
+    auto* tracksView = panel.findChild<QTableView*>();
+    auto* albumsView =
+        panel.findChild<QListWidget*>(QStringLiteral("libraryAlbumsView"));
+    QVERIFY(modeCombo != nullptr);
+    QVERIFY(stack != nullptr);
+    QVERIFY(tracksView != nullptr);
+    QVERIFY(albumsView != nullptr);
+    QCOMPARE(modeCombo->count(), 2);
+    QCOMPARE(modeCombo->currentIndex(), 0);
+    QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(tracksView));
+    QCOMPARE(tracksView->model()->rowCount(), 3);
+
+    QCOMPARE(albumsView->count(), 2);
+    QVERIFY(albumsView->iconSize().width() >= 128);
+    QListWidgetItem* dummyAlbum = nullptr;
+    QListWidgetItem* mezzanineAlbum = nullptr;
+    for (int i = 0; i < albumsView->count(); ++i) {
+        QListWidgetItem* item = albumsView->item(i);
+        if (item->text().contains(QStringLiteral("Dummy"))) dummyAlbum = item;
+        if (item->text().contains(QStringLiteral("Mezzanine"))) mezzanineAlbum = item;
+    }
+    QVERIFY(dummyAlbum != nullptr);
+    QVERIFY(mezzanineAlbum != nullptr);
+    QVERIFY(dummyAlbum->text().contains(QStringLiteral("Portishead")));
+    QVERIFY(dummyAlbum->text().contains(QStringLiteral("Треков: 2")));
+    QVERIFY(mezzanineAlbum->text().contains(QStringLiteral("Massive Attack")));
+    QVERIFY(mezzanineAlbum->text().contains(QStringLiteral("Треков: 1")));
+    QVERIFY(!dummyAlbum->icon().isNull());
+
+    modeCombo->setCurrentIndex(1);
+    QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(albumsView));
+    QCOMPARE(QSettings().value(QStringLiteral("library/viewMode")).toString(),
+             QStringLiteral("albums"));
+
+    auto* search = panel.findChild<QLineEdit*>();
+    QVERIFY(search != nullptr);
+    search->setText(QStringLiteral("Teardrop"));
+    QVERIFY(!mezzanineAlbum->isHidden());
+    QVERIFY(dummyAlbum->isHidden());
+    search->clear();
+    QVERIFY(!dummyAlbum->isHidden());
+    QVERIFY(!mezzanineAlbum->isHidden());
+
+    QSignalSpy activated(&panel, &LibraryPanel::albumActivated);
+    emit albumsView->itemActivated(dummyAlbum);
+    QCOMPARE(activated.count(), 1);
+    const QList<int> rows = activated.at(0).at(0).value<QList<int>>();
+    QCOMPARE(rows.size(), 2);
+    for (int row : rows) {
+        QVERIFY(row >= 0 && row < static_cast<int>(library.tracks().size()));
+        QCOMPARE(library.tracks()[static_cast<std::size_t>(row)].album,
+                 QStringLiteral("Dummy"));
+    }
+
+    modeCombo->setCurrentIndex(0);
+    QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(tracksView));
+    QSettings().remove(QStringLiteral("library/viewMode"));
+}
+
+void GuiTest::albumActivationReplacesQueueWithAlbumTracks() {
+    QSettings().remove(QStringLiteral("library/viewMode"));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString musicDir = dir.filePath(QStringLiteral("music"));
+    QVERIFY(QDir().mkpath(musicDir));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/roads.wav"),
+                           "Roads", "Portishead", "Dummy"));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/glory.wav"),
+                           "Glory Box", "Portishead", "Dummy"));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/teardrop.wav"),
+                           "Teardrop", "Massive Attack", "Mezzanine"));
+
+    MusicLibrary library;
+    library.scan(pathFromDb(musicDir));
+    QCOMPARE(static_cast<int>(library.tracks().size()), 3);
+
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats;
+    MainWindow window(engine, library, queue, store, stats);
+    auto* panel = window.findChild<LibraryPanel*>();
+    QVERIFY(panel != nullptr);
+    auto* modeCombo =
+        panel->findChild<QComboBox*>(QStringLiteral("catalogViewModeCombo"));
+    auto* albumsView =
+        panel->findChild<QListWidget*>(QStringLiteral("libraryAlbumsView"));
+    QVERIFY(modeCombo != nullptr);
+    QVERIFY(albumsView != nullptr);
+
+    modeCombo->setCurrentIndex(1);
+    QListWidgetItem* dummyAlbum = nullptr;
+    for (int i = 0; i < albumsView->count(); ++i) {
+        if (albumsView->item(i)->text().contains(QStringLiteral("Dummy"))) {
+            dummyAlbum = albumsView->item(i);
+            break;
+        }
+    }
+    QVERIFY(dummyAlbum != nullptr);
+    emit albumsView->itemActivated(dummyAlbum);
+
+    QCOMPARE(queue.size(), 2);
+    QCOMPARE(queue.currentIndex(), 0);
+    for (int i = 0; i < queue.size(); ++i) {
+        QCOMPARE(queue.at(i).album, QStringLiteral("Dummy"));
+    }
+    QSettings().remove(QStringLiteral("library/viewMode"));
 }
 
 void GuiTest::playlistPanelAddsFilesAndQueuesTrack() {
