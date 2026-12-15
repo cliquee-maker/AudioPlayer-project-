@@ -2,6 +2,7 @@
 
 #include "api/ExternalDiscoveryService.hpp"
 #include "gui/SimulatedVisualSource.hpp"
+#include "lyrics/LyricsTypes.hpp"
 
 #include <QMainWindow>
 #include <QStringList>
@@ -10,6 +11,7 @@
 
 class AudioEngine;
 class ControlPanel;
+class FullscreenWindow;
 class LibraryPanel;
 class ListenBrainzClient;
 class ListeningStats;
@@ -69,6 +71,7 @@ private:
     void showLibrary();
     void showPlaylists();
     void setMiniMode(bool enabled);
+    void setFullscreenMode(bool enabled);
     void refreshApiRecommendations();
     void onDiscoveryUpdated(const ArtistDiscoveryResult& result);
 
@@ -118,6 +121,7 @@ private:
     QMenu* serviceMenu_ = nullptr;
     QAction* recommendationsAction_ = nullptr;
     QAction* miniModeAction_ = nullptr;
+    QAction* fullscreenModeAction_ = nullptr;
     QAction* nextEffectAction_ = nullptr;
     QAction* equalizerAction_ = nullptr;
 
@@ -136,6 +140,11 @@ private:
     QAction* aboutAction_ = nullptr;
 
     std::unique_ptr<MiniPlayerWindow> miniPlayer_;
+    std::unique_ptr<FullscreenWindow> fullscreenPlayer_;
+
+    enum class LyricsState { Empty, Loading, Result };
+    LyricsState lyricsState_ = LyricsState::Empty;
+    LyricsResult lastLyricsResult_;
 
     bool apiLoaded_ = false;
     bool hasDiscoveryResult_ = false;

@@ -4,8 +4,10 @@
 #include "api/MusicBrainzClient.hpp"
 #include "audio/AudioEngine.hpp"
 #include "db/Database.hpp"
+#include "gui/AlbumCoverWidget.hpp"
 #include "gui/AppTranslator.hpp"
 #include "gui/ControlPanel.hpp"
+#include "gui/FullscreenWindow.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
 #include "gui/MainWindow.hpp"
@@ -14,6 +16,7 @@
 #include "gui/QueuePanel.hpp"
 #include "gui/RecommendationsPanel.hpp"
 #include "gui/ThemeManager.hpp"
+#include "gui/Visualizer.hpp"
 #include "library/MusicLibrary.hpp"
 #include "library/Playlist.hpp"
 #include "library/PlaylistStore.hpp"
@@ -223,6 +226,7 @@ private slots:
     void languageSwitchTranslatesUiAndPersists();
     void themeSwitchAppliesStylesheetAndPersists();
     void miniModeTogglesAndRestoresMainWindow();
+    void fullscreenModeAdaptiveBackdropLyricsAndToggle();
     void shortcutsWorkAndIgnoreSearchInput();
 };
 
@@ -1207,6 +1211,140 @@ void GuiTest::miniModeTogglesAndRestoresMainWindow() {
 
     QVERIFY(window.isVisible());
     QVERIFY(!mini->isVisible());
+}
+
+void GuiTest::fullscreenModeAdaptiveBackdropLyricsAndToggle() {
+    QSettings().clear();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString file = writeAudioFile(dir, QStringLiteral("redhot.mp3"));
+    QVERIFY(!file.isEmpty());
+
+    LyricsService lyrics(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    lyrics.client().setHttpHandler([](const QUrl&, int, auto done) {
+        HttpReply reply;
+        reply.status = 200;
+        reply.body = QByteArrayLiteral(
+            R"({"id":11,"plainLyrics":"First\nSecond\nThird","syncedLyrics":"[00:05.00] First\n[00:12.50] Second\n[00:20.00] Third"})");
+        QTimer::singleShot(0, [done = std::move(done), reply]() { done(reply); });
+    });
+
+    MusicLibrary library;
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    MainWindow window(engine, library, queue, store, stats, &lyrics, nullptr);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    Track track = makeTrackFromFile(file);
+    track.title = QStringLiteral("Red Hot");
+    track.artist = QStringLiteral("Motley Crue");
+    track.durationMs = 201'000;
+    QImage warmImg(64, 64, QImage::Format_RGB32);
+    warmImg.fill(QColor(225, 72, 24));
+    {
+        QBuffer buffer(&track.coverData);
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(warmImg.save(&buffer, "PNG"));
+    }
+    queue.add(track);
+    queue.setCurrentIndex(0);
+
+    auto* mainSynced = window.findChild<QListWidget*>(QStringLiteral("syncedLyricsList"));
+    QVERIFY(mainSynced != nullptr);
+    QTRY_COMPARE(mainSynced->count(), 3);
+
+    auto* fullscreenAction =
+        window.findChild<QAction*>(QStringLiteral("fullscreenModeAction"));
+    QVERIFY(fullscreenAction != nullptr);
+    fullscreenAction->trigger();
+    QApplication::processEvents();
+
+    QVERIFY(!window.isVisible());
+    FullscreenWindow* fs = nullptr;
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* candidate = qobject_cast<FullscreenWindow*>(w)) {
+            fs = candidate;
+            break;
+        }
+    }
+    QVERIFY(fs != nullptr);
+    QVERIFY(fs->isVisible());
+    QVERIFY(fs->isFullScreen());
+    QVERIFY(fs->findChild<Visualizer*>() == nullptr);
+    QVERIFY(fs->findChild<AlbumCoverWidget*>() == nullptr);
+
+    auto* fsSynced = fs->findChild<QListWidget*>(QStringLiteral("fullscreenSyncedLyricsList"));
+    QVERIFY(fsSynced != nullptr);
+    QCOMPARE(fsSynced->count(), 3);
+    QCOMPARE(fsSynced->item(0)->text(), QStringLiteral("First"));
+    QCOMPARE(fsSynced->item(1)->text(), QStringLiteral("Second"));
+    QCOMPARE(fsSynced->item(2)->text(), QStringLiteral("Third"));
+
+    fs->setPositionMs(13000);
+    QVERIFY(!fsSynced->item(0)->data(Qt::UserRole + 1).toBool());
+    QVERIFY(fsSynced->item(1)->data(Qt::UserRole + 1).toBool());
+    QVERIFY(!fsSynced->item(2)->data(Qt::UserRole + 1).toBool());
+
+    QSignalSpy seekSpy(&engine, &AudioEngine::seeked);
+    emit fsSynced->itemClicked(fsSynced->item(2));
+    QCOMPARE(seekSpy.count(), 1);
+
+    auto* lyricsContainer =
+        fs->findChild<QWidget*>(QStringLiteral("fullscreenLyricsContainer"));
+    auto* lyricsToggle =
+        fs->findChild<QToolButton*>(QStringLiteral("fullscreenLyricsToggleButton"));
+    QVERIFY(lyricsContainer != nullptr);
+    QVERIFY(lyricsToggle != nullptr);
+    QVERIFY(lyricsToggle->isChecked());
+    QVERIFY(!lyricsContainer->isHidden());
+
+    lyricsToggle->click();
+    QApplication::processEvents();
+    QVERIFY(!lyricsToggle->isChecked());
+    QVERIFY(lyricsContainer->isHidden());
+    QCOMPARE(QSettings().value(QStringLiteral("fullscreen/showLyrics")).toBool(), false);
+
+    lyricsToggle->click();
+    QApplication::processEvents();
+    QVERIFY(lyricsToggle->isChecked());
+    QVERIFY(!lyricsContainer->isHidden());
+    QCOMPARE(QSettings().value(QStringLiteral("fullscreen/showLyrics")).toBool(), true);
+
+    const QVector<QColor> fallback = FullscreenWindow::extractAdaptiveColors(QImage());
+    QCOMPARE(fallback.size(), 5);
+    for (const QColor& c : fallback) QVERIFY(c.isValid());
+
+    const QVector<QColor> warmColors = FullscreenWindow::extractAdaptiveColors(warmImg);
+    QCOMPARE(warmColors.size(), 5);
+    for (const QColor& c : warmColors) QVERIFY(c.isValid());
+    QVERIFY(warmColors.first().red() > warmColors.first().blue());
+
+    ThemeManager::apply(QStringLiteral("dark"));
+    QVERIFY(!fs->grab().isNull());
+    ThemeManager::apply(QStringLiteral("light"));
+    QVERIFY(!fs->grab().isNull());
+    ThemeManager::apply(QStringLiteral("system"));
+
+    QTest::keyClick(fs, Qt::Key_Escape);
+    QApplication::processEvents();
+    QVERIFY(window.isVisible());
+    QVERIFY(!fs->isVisible());
+
+    auto* libraryPanel = window.findChild<LibraryPanel*>();
+    QVERIFY(libraryPanel != nullptr);
+    auto* searchEdit = libraryPanel->findChild<QLineEdit*>();
+    QVERIFY(searchEdit != nullptr);
+    searchEdit->setFocus();
+    QApplication::processEvents();
+    QTest::keyClick(searchEdit, Qt::Key_F);
+    QCOMPARE(searchEdit->text(), QStringLiteral("f"));
+    QVERIFY(window.isVisible());
+    QVERIFY(!fs->isVisible());
+
+    QSettings().clear();
 }
 
 void GuiTest::shortcutsWorkAndIgnoreSearchInput() {

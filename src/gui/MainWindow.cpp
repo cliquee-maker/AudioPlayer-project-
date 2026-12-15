@@ -6,6 +6,7 @@
 #include "gui/AppTranslator.hpp"
 #include "gui/ControlPanel.hpp"
 #include "gui/DiscoveryFormatter.hpp"
+#include "gui/FullscreenWindow.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
 #include "gui/MiniPlayerWindow.hpp"
@@ -256,6 +257,9 @@ void MainWindow::setupMenus() {
     serviceMenu_->addSeparator();
     miniModeAction_ = serviceMenu_->addAction(QString());
     miniModeAction_->setObjectName(QStringLiteral("miniModeAction"));
+    fullscreenModeAction_ = serviceMenu_->addAction(QString());
+    fullscreenModeAction_->setObjectName(QStringLiteral("fullscreenModeAction"));
+    fullscreenModeAction_->setShortcut(QKeySequence(Qt::Key_F11));
     nextEffectAction_ = serviceMenu_->addAction(QString());
     equalizerAction_ = serviceMenu_->addAction(QString());
     equalizerAction_->setIcon(style()->standardIcon(QStyle::SP_MediaVolume));
@@ -421,6 +425,8 @@ void MainWindow::setupConnections() {
             &MainWindow::showLibrary);
     connect(playlistsPanel_, &PlaylistsPanel::backRequested, this, &MainWindow::showLibrary);
     connect(miniModeAction_, &QAction::triggered, this, [this] { setMiniMode(true); });
+    connect(fullscreenModeAction_, &QAction::triggered, this,
+            [this] { setFullscreenMode(true); });
     connect(nextEffectAction_, &QAction::triggered, visualizer_, &Visualizer::cycleMode);
     connect(equalizerAction_, &QAction::triggered, this, [this] {
         QMessageBox::information(this, tr("Эквалайзер"),
@@ -519,17 +525,27 @@ void MainWindow::setupConnections() {
 
     if (lyrics_ != nullptr) {
         connect(lyrics_, &LyricsService::lyricsLoading, lyricsPanel_,
-                [this](const std::filesystem::path&) { lyricsPanel_->showLoading(); });
+                [this](const std::filesystem::path&) {
+                    lyricsState_ = LyricsState::Loading;
+                    lyricsPanel_->showLoading();
+                    if (fullscreenPlayer_) fullscreenPlayer_->showLyricsLoading();
+                });
         connect(lyrics_, &LyricsService::lyricsReady, lyricsPanel_,
                 [this](const std::filesystem::path&, const LyricsResult& result) {
+                    lyricsState_ = LyricsState::Result;
+                    lastLyricsResult_ = result;
                     lyricsPanel_->showLyrics(result);
+                    if (fullscreenPlayer_) fullscreenPlayer_->showLyrics(result);
                 });
         connect(&playlist_, &Playlist::currentChanged, this, [this](int index) {
             if (index >= 0 && index < playlist_.size()) {
                 lyrics_->request(playlist_.at(index));
             } else {
                 lyrics_->cancel();
+                lyricsState_ = LyricsState::Empty;
+                lastLyricsResult_ = LyricsResult{};
                 lyricsPanel_->clear();
+                if (fullscreenPlayer_) fullscreenPlayer_->clearLyrics();
             }
         });
         if (const Track* current = playlist_.current()) lyrics_->request(*current);
@@ -556,6 +572,7 @@ void MainWindow::retranslateUi() {
     serviceMenu_->setTitle(tr("Сервис"));
     recommendationsAction_->setText(tr("Рекомендации"));
     miniModeAction_->setText(tr("Мини-режим"));
+    fullscreenModeAction_->setText(tr("Полноэкранный режим"));
     nextEffectAction_->setText(tr("Следующий эффект визуализации"));
     equalizerAction_->setText(tr("Эквалайзер…"));
 
@@ -715,6 +732,7 @@ void MainWindow::setMiniMode(bool enabled) {
             connect(miniPlayer_.get(), &MiniPlayerWindow::expandRequested,
                     this, [this] { setMiniMode(false); });
         }
+        if (fullscreenPlayer_) fullscreenPlayer_->hide();
         hide();
         miniPlayer_->show();
         miniPlayer_->raise();
@@ -723,6 +741,44 @@ void MainWindow::setMiniMode(bool enabled) {
     }
 
     if (miniPlayer_) miniPlayer_->hide();
+    show();
+    raise();
+    activateWindow();
+}
+
+void MainWindow::setFullscreenMode(bool enabled) {
+    if (enabled) {
+        if (!fullscreenPlayer_) {
+            fullscreenPlayer_ =
+                std::make_unique<FullscreenWindow>(engine_, playlist_, nullptr);
+            connect(fullscreenPlayer_.get(), &FullscreenWindow::prevRequested,
+                    control_, &ControlPanel::prev);
+            connect(fullscreenPlayer_.get(), &FullscreenWindow::nextRequested,
+                    control_, &ControlPanel::next);
+            connect(fullscreenPlayer_.get(), &FullscreenWindow::exitRequested,
+                    this, [this] { setFullscreenMode(false); });
+        }
+        switch (lyricsState_) {
+        case LyricsState::Empty:
+            fullscreenPlayer_->clearLyrics();
+            break;
+        case LyricsState::Loading:
+            fullscreenPlayer_->showLyricsLoading();
+            break;
+        case LyricsState::Result:
+            fullscreenPlayer_->showLyrics(lastLyricsResult_);
+            break;
+        }
+        fullscreenPlayer_->setPositionMs(engine_.positionMs());
+        if (miniPlayer_) miniPlayer_->hide();
+        hide();
+        fullscreenPlayer_->showFullScreen();
+        fullscreenPlayer_->raise();
+        fullscreenPlayer_->activateWindow();
+        return;
+    }
+
+    if (fullscreenPlayer_) fullscreenPlayer_->hide();
     show();
     raise();
     activateWindow();
@@ -800,6 +856,9 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
         return true;
     case Qt::Key_M:
         setMiniMode(true);
+        return true;
+    case Qt::Key_F:
+        setFullscreenMode(true);
         return true;
     default:
         break;
