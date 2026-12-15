@@ -26,18 +26,18 @@ QString loadResourceText(const QString& path) {
 
 QPalette makeLightPalette() {
     QPalette p;
-    p.setColor(QPalette::Window, QColor(QStringLiteral("#f8fafc")));
+    p.setColor(QPalette::Window, QColor(QStringLiteral("#edf2f8")));
     p.setColor(QPalette::WindowText, QColor(QStringLiteral("#0f172a")));
     p.setColor(QPalette::Base, QColor(QStringLiteral("#ffffff")));
-    p.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#f1f5f9")));
+    p.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#eef2f7")));
     p.setColor(QPalette::Text, QColor(QStringLiteral("#0f172a")));
-    p.setColor(QPalette::Button, QColor(QStringLiteral("#ffffff")));
-    p.setColor(QPalette::ButtonText, QColor(QStringLiteral("#0f172a")));
+    p.setColor(QPalette::Button, QColor(QStringLiteral("#f6f9fc")));
+    p.setColor(QPalette::ButtonText, QColor(QStringLiteral("#1e293b")));
     p.setColor(QPalette::BrightText, QColor(QStringLiteral("#ffffff")));
     p.setColor(QPalette::ToolTipBase, QColor(QStringLiteral("#ffffff")));
     p.setColor(QPalette::ToolTipText, QColor(QStringLiteral("#0f172a")));
     p.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#64748b")));
-    p.setColor(QPalette::Highlight, QColor(QStringLiteral("#2563eb")));
+    p.setColor(QPalette::Highlight, QColor(QStringLiteral("#3b82f6")));
     p.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#ffffff")));
     p.setColor(QPalette::Link, QColor(QStringLiteral("#2563eb")));
     p.setColor(QPalette::Mid, QColor(QStringLiteral("#cbd5e1")));
@@ -53,25 +53,52 @@ QPalette makeLightPalette() {
 
 QPalette makeDarkPalette() {
     QPalette p;
-    p.setColor(QPalette::Window, QColor(QStringLiteral("#18181b")));
-    p.setColor(QPalette::WindowText, QColor(QStringLiteral("#f4f4f5")));
-    p.setColor(QPalette::Base, QColor(QStringLiteral("#232329")));
-    p.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#1e1e24")));
-    p.setColor(QPalette::Text, QColor(QStringLiteral("#f4f4f5")));
-    p.setColor(QPalette::Button, QColor(QStringLiteral("#27272f")));
-    p.setColor(QPalette::ButtonText, QColor(QStringLiteral("#f4f4f5")));
+    p.setColor(QPalette::Window, QColor(QStringLiteral("#0e1420")));
+    p.setColor(QPalette::WindowText, QColor(QStringLiteral("#f1f5f9")));
+    p.setColor(QPalette::Base, QColor(QStringLiteral("#131a28")));
+    p.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#151b26")));
+    p.setColor(QPalette::Text, QColor(QStringLiteral("#f1f5f9")));
+    p.setColor(QPalette::Button, QColor(QStringLiteral("#1c2436")));
+    p.setColor(QPalette::ButtonText, QColor(QStringLiteral("#eef2f8")));
     p.setColor(QPalette::BrightText, QColor(QStringLiteral("#ffffff")));
-    p.setColor(QPalette::ToolTipBase, QColor(QStringLiteral("#232329")));
-    p.setColor(QPalette::ToolTipText, QColor(QStringLiteral("#f4f4f5")));
-    p.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#71717a")));
-    p.setColor(QPalette::Highlight, QColor(QStringLiteral("#3b82f6")));
-    p.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#ffffff")));
-    p.setColor(QPalette::Link, QColor(QStringLiteral("#60a5fa")));
-    p.setColor(QPalette::Mid, QColor(QStringLiteral("#383842")));
-    p.setColor(QPalette::Dark, QColor(QStringLiteral("#18181b")));
-    p.setColor(QPalette::Light, QColor(QStringLiteral("#3f3f46")));
+    p.setColor(QPalette::ToolTipBase, QColor(QStringLiteral("#161c2a")));
+    p.setColor(QPalette::ToolTipText, QColor(QStringLiteral("#f1f5f9")));
+    p.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#8b9bb4")));
+    p.setColor(QPalette::Highlight, QColor(QStringLiteral("#7cc4ff")));
+    p.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#0b101b")));
+    p.setColor(QPalette::Link, QColor(QStringLiteral("#7dd3fc")));
+    p.setColor(QPalette::Mid, QColor(QStringLiteral("#2c374e")));
+    p.setColor(QPalette::Dark, QColor(QStringLiteral("#0b101b")));
+    p.setColor(QPalette::Light, QColor(QStringLiteral("#394662")));
 
-    const QColor disabledText(QStringLiteral("#71717a"));
+    const QColor disabledText(QStringLiteral("#64748b"));
+    p.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
+    p.setColor(QPalette::Disabled, QPalette::Text, disabledText);
+    p.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
+    return p;
+}
+
+QPalette makeAdaptivePalette() {
+    QPalette p;
+    p.setColor(QPalette::Window, QColor(QStringLiteral("#101524")));
+    p.setColor(QPalette::WindowText, QColor(QStringLiteral("#f8fafc")));
+    p.setColor(QPalette::Base, QColor(QStringLiteral("#121826")));
+    p.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#121826")));
+    p.setColor(QPalette::Text, QColor(QStringLiteral("#f8fafc")));
+    p.setColor(QPalette::Button, QColor(QStringLiteral("#1a2234")));
+    p.setColor(QPalette::ButtonText, QColor(QStringLiteral("#f8fafc")));
+    p.setColor(QPalette::BrightText, QColor(QStringLiteral("#ffffff")));
+    p.setColor(QPalette::ToolTipBase, QColor(QStringLiteral("#101420")));
+    p.setColor(QPalette::ToolTipText, QColor(QStringLiteral("#f8fafc")));
+    p.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#94a3b8")));
+    p.setColor(QPalette::Highlight, QColor(QStringLiteral("#93c5fd")));
+    p.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#0f172a")));
+    p.setColor(QPalette::Link, QColor(QStringLiteral("#93c5fd")));
+    p.setColor(QPalette::Mid, QColor(QStringLiteral("#334155")));
+    p.setColor(QPalette::Dark, QColor(QStringLiteral("#0b101b")));
+    p.setColor(QPalette::Light, QColor(QStringLiteral("#475569")));
+
+    const QColor disabledText(QStringLiteral("#64748b"));
     p.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
     p.setColor(QPalette::Disabled, QPalette::Text, disabledText);
     p.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
@@ -86,6 +113,9 @@ QString ThemeManager::normalize(const QString& themeId) {
     }
     if (themeId.compare(QStringLiteral("light"), Qt::CaseInsensitive) == 0) {
         return QStringLiteral("light");
+    }
+    if (themeId.compare(QStringLiteral("adaptive"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("adaptive");
     }
     return QStringLiteral("system");
 }
@@ -111,6 +141,9 @@ void ThemeManager::apply(const QString& themeId) {
     } else if (normalized == QStringLiteral("light")) {
         app->setPalette(makeLightPalette());
         app->setStyleSheet(loadResourceText(QStringLiteral(":/themes/light.qss")));
+    } else if (normalized == QStringLiteral("adaptive")) {
+        app->setPalette(makeAdaptivePalette());
+        app->setStyleSheet(loadResourceText(QStringLiteral(":/themes/adaptive.qss")));
     } else {
         app->setPalette(systemPalette);
         app->setStyleSheet(QString());
