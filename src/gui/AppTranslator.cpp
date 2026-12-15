@@ -53,6 +53,7 @@ const QHash<QByteArray, QString>& englishTable() {
         {"Системная", QStringLiteral("System")},
         {"Тёмная", QStringLiteral("Dark")},
         {"Светлая", QStringLiteral("Light")},
+        {"Адаптивная", QStringLiteral("Adaptive")},
         {"Язык", QStringLiteral("Language")},
         {"Справка", QStringLiteral("Help")},
         {"О программе", QStringLiteral("About")},

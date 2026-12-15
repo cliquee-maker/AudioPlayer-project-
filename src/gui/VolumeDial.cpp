@@ -137,8 +137,8 @@ void VolumeDial::paintEvent(QPaintEvent*) {
         span > 0.0 ? std::clamp((value_ - minimum_) / span, 0.0, 1.0) : 0.0;
     if (fraction > 0.0) {
         QLinearGradient gradient(rect().topLeft(), rect().bottomRight());
-        gradient.setColorAt(0.0, QColor(79, 140, 255));
-        gradient.setColorAt(1.0, QColor(157, 93, 255));
+        gradient.setColorAt(0.0, QColor(125, 211, 252));
+        gradient.setColorAt(1.0, QColor(129, 140, 248));
         QPen activePen(QBrush(gradient), arcWidth);
         activePen.setCapStyle(Qt::RoundCap);
         painter.setPen(activePen);
@@ -182,7 +182,7 @@ void VolumeDial::paintEvent(QPaintEvent*) {
                      Qt::AlignCenter, QString::number(value_));
 
     if (hasFocus()) {
-        QPen focusPen(QColor(79, 140, 255, 200), 1.2, Qt::DashLine);
+        QPen focusPen(QColor(125, 211, 252, 200), 1.2, Qt::DashLine);
         painter.setPen(focusPen);
         painter.setBrush(Qt::NoBrush);
         painter.drawEllipse(c, r - 0.5, r - 0.5);

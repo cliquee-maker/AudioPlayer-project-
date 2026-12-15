@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gui/AdaptiveBackdrop.hpp"
 #include "lyrics/LrcParser.hpp"
 #include "lyrics/LyricsTypes.hpp"
 
@@ -8,8 +9,6 @@
 #include <QImage>
 #include <QVector>
 #include <QWidget>
-
-#include <array>
 
 class AudioEngine;
 class FullscreenCoverWidget;
@@ -120,12 +119,7 @@ private:
 
     QTimer* bgTimer_ = nullptr;
     QElapsedTimer bgClock_;
-    qreal phase_ = 0.0;
-    qreal paletteBlend_ = 1.0;
-    std::array<QColor, 5> fromPalette_{};
-    std::array<QColor, 5> targetPalette_{};
-    std::array<QColor, 5> currentPalette_{};
-    QImage blurredBackdrop_;
+    AdaptiveBackdrop backdrop_{false, true};
 
     bool lyricsVisible_ = true;
     bool seeking_ = false;

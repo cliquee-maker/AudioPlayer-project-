@@ -66,9 +66,20 @@ void Visualizer::mouseDoubleClickEvent(QMouseEvent* event) {
 void Visualizer::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.fillRect(rect(), QColor(18, 18, 18));
+    painter.fillRect(rect(), QColor(15, 21, 34));
+
+    constexpr qreal kRadius = 8.0;
+    const QRectF bounds = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    QPainterPath clip;
+    clip.addRoundedRect(bounds, kRadius, kRadius);
+
+    painter.setPen(QPen(QColor(255, 255, 255, 28), 1.0));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(bounds, kRadius, kRadius);
     if (source_ == nullptr) return;
 
+    painter.save();
+    painter.setClipPath(clip);
     switch (mode_) {
     case Mode::Bars:
         paintBars(painter);
@@ -77,6 +88,7 @@ void Visualizer::paintEvent(QPaintEvent*) {
         paintOscilloscope(painter);
         break;
     }
+    painter.restore();
 }
 
 void Visualizer::paintBars(QPainter& painter) {
@@ -87,24 +99,27 @@ void Visualizer::paintBars(QPainter& painter) {
     if (peaks_.size() != count) peaks_.fill(0.0f, count);
 
     const qreal slot = width() / static_cast<qreal>(count);
-    const qreal barW = std::max(2.0, slot * 0.68);
-    const qreal heightMax = height() - 6.0;
+    const qreal barW = std::max(2.0, slot * 0.64);
+    const qreal heightMax = height() - 8.0;
 
+    painter.setPen(Qt::NoPen);
     for (int i = 0; i < count; ++i) {
         const float value = std::clamp(bins[static_cast<std::size_t>(i)], 0.0f, 1.0f);
         const qreal barH = value * heightMax;
         const qreal x = i * slot + (slot - barW) / 2.0;
-        const qreal y = height() - barH;
+        const qreal y = height() - barH - 2.0;
 
         QLinearGradient gradient(0, height(), 0, y);
-        gradient.setColorAt(0.0, QColor(79, 140, 255));
-        gradient.setColorAt(1.0, QColor(157, 93, 255));
-        painter.fillRect(QRectF(x, y, barW, barH), gradient);
+        gradient.setColorAt(0.0, QColor(125, 211, 252));
+        gradient.setColorAt(1.0, QColor(129, 140, 248));
+        painter.setBrush(gradient);
+        painter.drawRoundedRect(QRectF(x, y, barW, barH), 2.0, 2.0);
 
         float& peak = peaks_[i];
         peak = std::max(value, peak - 0.012f);
-        const qreal peakY = height() - peak * heightMax;
-        painter.fillRect(QRectF(x, peakY - 1.5, barW, 3.0), QColor(240, 240, 240));
+        const qreal peakY = height() - peak * heightMax - 2.0;
+        painter.setBrush(QColor(255, 255, 255, 220));
+        painter.drawRoundedRect(QRectF(x, peakY - 1.5, barW, 2.5), 1.0, 1.0);
     }
 }
 
@@ -141,14 +156,14 @@ void Visualizer::paintOscilloscope(QPainter& painter) {
         path.cubicTo(c1, c2, p2);
     }
 
-    QPen glow(QBrush(QColor(79, 140, 255, 80)), 7.0);
+    QPen glow(QBrush(QColor(125, 211, 252, 80)), 6.0);
     glow.setCapStyle(Qt::RoundCap);
     glow.setJoinStyle(Qt::RoundJoin);
     painter.setPen(glow);
     painter.setBrush(Qt::NoBrush);
     painter.drawPath(path);
 
-    QPen core(QBrush(QColor(235, 240, 255, 255)), 2.0);
+    QPen core(QBrush(QColor(240, 249, 255, 255)), 2.0);
     core.setCapStyle(Qt::RoundCap);
     core.setJoinStyle(Qt::RoundJoin);
     painter.setPen(core);

@@ -2,5 +2,6 @@
     <qresource prefix="/themes">
         <file alias="dark.qss">themes/dark.qss</file>
         <file alias="light.qss">themes/light.qss</file>
+        <file alias="adaptive.qss">themes/adaptive.qss</file>
     </qresource>
 </RCC>

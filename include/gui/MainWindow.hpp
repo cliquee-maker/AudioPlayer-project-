@@ -1,9 +1,11 @@
 #pragma once
 
 #include "api/ExternalDiscoveryService.hpp"
+#include "gui/AdaptiveBackdrop.hpp"
 #include "gui/SimulatedVisualSource.hpp"
 #include "lyrics/LyricsTypes.hpp"
 
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QStringList>
 
@@ -25,12 +27,16 @@ class PlaylistStore;
 class PlaylistsPanel;
 class QAction;
 class QEvent;
+class QHideEvent;
 class QLabel;
 class QMenu;
+class QPaintEvent;
 class QPoint;
+class QShowEvent;
 class QStackedWidget;
 class QTabBar;
 class QTabWidget;
+class QTimer;
 class QueuePanel;
 class RecommendationService;
 class RecommendationsPanel;
@@ -52,6 +58,9 @@ public:
 
 protected:
     void changeEvent(QEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
@@ -74,6 +83,8 @@ private:
     void setFullscreenMode(bool enabled);
     void refreshApiRecommendations();
     void onDiscoveryUpdated(const ArtistDiscoveryResult& result);
+    void syncAdaptiveThemeState();
+    void refreshAdaptiveCover();
 
     AudioEngine& engine_;
     MusicLibrary& library_;
@@ -134,6 +145,7 @@ private:
     QAction* themeSystemAction_ = nullptr;
     QAction* themeDarkAction_ = nullptr;
     QAction* themeLightAction_ = nullptr;
+    QAction* themeAdaptiveAction_ = nullptr;
     QMenu* languageMenu_ = nullptr;
 
     QMenu* helpMenu_ = nullptr;
@@ -141,6 +153,10 @@ private:
 
     std::unique_ptr<MiniPlayerWindow> miniPlayer_;
     std::unique_ptr<FullscreenWindow> fullscreenPlayer_;
+
+    AdaptiveBackdrop adaptiveBackdrop_{true};
+    QTimer* adaptiveBgTimer_ = nullptr;
+    QElapsedTimer adaptiveBgClock_;
 
     enum class LyricsState { Empty, Loading, Result };
     LyricsState lyricsState_ = LyricsState::Empty;

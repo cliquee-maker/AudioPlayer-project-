@@ -15,7 +15,6 @@
 #include <QHideEvent>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QLinearGradient>
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QPaintEvent>
@@ -23,7 +22,6 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPropertyAnimation>
-#include <QRadialGradient>
 #include <QResizeEvent>
 #include <QScrollBar>
 #include <QSettings>
@@ -39,7 +37,6 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
-#include <cmath>
 #include <limits>
 #include <utility>
 
@@ -55,43 +52,6 @@ QString formatMs(qint64 ms) {
     return QStringLiteral("%1:%2")
         .arg(total / 60, 2, 10, QLatin1Char('0'))
         .arg(total % 60, 2, 10, QLatin1Char('0'));
-}
-
-std::array<QColor, 5> fallbackPalette() {
-    return {
-        QColor(48, 62, 128),
-        QColor(92, 54, 134),
-        QColor(34, 84, 118),
-        QColor(112, 60, 112),
-        QColor(38, 52, 92),
-    };
-}
-
-QColor normalizeOrbColor(const QColor& raw, bool preserveLowSaturation) {
-    float h = 0.0f;
-    float s = 0.0f;
-    float v = 0.0f;
-    raw.getHsvF(&h, &s, &v);
-    if (h < 0.0f) h = 0.62f;
-    const float targetS = preserveLowSaturation ? std::clamp(s, 0.05f, 0.35f)
-                                                : std::clamp(s, 0.45f, 0.88f);
-    const float targetV = std::clamp(v, 0.36f, 0.76f);
-    return QColor::fromHsvF(h, targetS, targetV);
-}
-
-QColor lerpColor(const QColor& a, const QColor& b, qreal t) {
-    const qreal k = std::clamp(t, 0.0, 1.0);
-    return QColor::fromRgbF(
-        a.redF() + (b.redF() - a.redF()) * k,
-        a.greenF() + (b.greenF() - a.greenF()) * k,
-        a.blueF() + (b.blueF() - a.blueF()) * k,
-        a.alphaF() + (b.alphaF() - a.alphaF()) * k);
-}
-
-QImage buildBlurredBackdrop(const QImage& image) {
-    if (image.isNull()) return {};
-    const QImage tiny = image.scaled(16, 16, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    return tiny.scaled(48, 48, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 }
 
 class FullscreenLyricsDelegate : public QStyledItemDelegate {
@@ -253,11 +213,6 @@ FullscreenWindow::FullscreenWindow(AudioEngine& engine, Playlist& playlist,
     setWindowTitle(QStringLiteral("LOCAL AUDIO PLAYER"));
     setFocusPolicy(Qt::StrongFocus);
 
-    const auto defaults = fallbackPalette();
-    fromPalette_ = defaults;
-    targetPalette_ = defaults;
-    currentPalette_ = defaults;
-
     lyricsVisible_ =
         QSettings().value(QStringLiteral("fullscreen/showLyrics"), true).toBool();
 
@@ -266,7 +221,7 @@ FullscreenWindow::FullscreenWindow(AudioEngine& engine, Playlist& playlist,
     applyStyleSheet();
 
     bgTimer_ = new QTimer(this);
-    bgTimer_->setInterval(33);
+    bgTimer_->setInterval(42);
     connect(bgTimer_, &QTimer::timeout, this, &FullscreenWindow::tickBackground);
 
     retranslateUi();
@@ -279,125 +234,7 @@ FullscreenWindow::FullscreenWindow(AudioEngine& engine, Playlist& playlist,
 }
 
 QVector<QColor> FullscreenWindow::extractAdaptiveColors(const QImage& image) {
-    const auto defaults = fallbackPalette();
-    if (image.isNull()) {
-        return QVector<QColor>(defaults.begin(), defaults.end());
-    }
-
-    const QImage sampled = image.convertToFormat(QImage::Format_ARGB32)
-                               .scaled(24, 24, Qt::IgnoreAspectRatio,
-                                       Qt::SmoothTransformation);
-
-    struct Bin {
-        double weight = 0.0;
-        double sumR = 0.0;
-        double sumG = 0.0;
-        double sumB = 0.0;
-    };
-    constexpr int kHueBins = 12;
-    std::array<Bin, kHueBins + 1> bins{};
-    double totalR = 0.0;
-    double totalG = 0.0;
-    double totalB = 0.0;
-    double totalWeight = 0.0;
-
-    for (int y = 0; y < sampled.height(); ++y) {
-        const auto* row = reinterpret_cast<const QRgb*>(sampled.constScanLine(y));
-        for (int x = 0; x < sampled.width(); ++x) {
-            const QColor c = QColor::fromRgba(row[x]);
-            if (c.alpha() < 32) continue;
-
-            float h = 0.0f;
-            float s = 0.0f;
-            float v = 0.0f;
-            c.getHsvF(&h, &s, &v);
-
-            const double weight = (0.25 + static_cast<double>(s)) *
-                                  (0.25 + static_cast<double>(v));
-            totalR += c.redF() * weight;
-            totalG += c.greenF() * weight;
-            totalB += c.blueF() * weight;
-            totalWeight += weight;
-
-            // Skip extreme near-black / near-white pixels for chromatic buckets.
-            if (v < 0.08f || (v > 0.96f && s < 0.08f)) continue;
-
-            const int binIndex = (s < 0.14f || h < 0.0f)
-                ? kHueBins
-                : std::clamp(static_cast<int>(h * kHueBins), 0, kHueBins - 1);
-            Bin& bin = bins[static_cast<std::size_t>(binIndex)];
-            bin.weight += weight;
-            bin.sumR += c.redF() * weight;
-            bin.sumG += c.greenF() * weight;
-            bin.sumB += c.blueF() * weight;
-        }
-    }
-
-    struct Candidate {
-        int binIndex = 0;
-        double weight = 0.0;
-        QColor color;
-    };
-    QVector<Candidate> candidates;
-    for (int i = 0; i < kHueBins; ++i) {
-        const Bin& b = bins[static_cast<std::size_t>(i)];
-        if (b.weight <= 0.0) continue;
-        const QColor avg = QColor::fromRgbF(b.sumR / b.weight,
-                                            b.sumG / b.weight,
-                                            b.sumB / b.weight);
-        candidates.push_back({i, b.weight, normalizeOrbColor(avg, false)});
-    }
-    std::sort(candidates.begin(), candidates.end(),
-              [](const Candidate& a, const Candidate& b) {
-                  return a.weight > b.weight;
-              });
-
-    QVector<QColor> result;
-    result.reserve(5);
-    for (const Candidate& cand : candidates) {
-        result.push_back(cand.color);
-        if (result.size() == 5) break;
-    }
-
-    if (result.isEmpty()) {
-        QColor base;
-        if (totalWeight > 0.0) {
-            base = QColor::fromRgbF(totalR / totalWeight,
-                                    totalG / totalWeight,
-                                    totalB / totalWeight);
-        } else if (bins[kHueBins].weight > 0.0) {
-            const Bin& nb = bins[kHueBins];
-            base = QColor::fromRgbF(nb.sumR / nb.weight,
-                                    nb.sumG / nb.weight,
-                                    nb.sumB / nb.weight);
-        } else {
-            return QVector<QColor>(defaults.begin(), defaults.end());
-        }
-        result.push_back(normalizeOrbColor(base, true));
-    }
-
-    // Fill up to 5 orbs with harmonious shifted/tinted variants of the dominant hue.
-    const QColor anchor = result.first();
-    float anchorH = 0.0f;
-    float anchorS = 0.0f;
-    float anchorV = 0.0f;
-    anchor.getHsvF(&anchorH, &anchorS, &anchorV);
-    const bool grayscale = (anchorS < 0.14f);
-
-    static constexpr float kHueOffsets[4] = {0.045f, -0.045f, 0.085f, -0.085f};
-    static constexpr float kValScales[4] = {0.86f, 0.72f, 0.94f, 0.62f};
-    int variantIdx = 0;
-    while (result.size() < 5) {
-        const float h = grayscale
-            ? anchorH
-            : std::fmod(anchorH + kHueOffsets[variantIdx % 4] + 1.0f, 1.0f);
-        const float v = std::clamp(anchorV * kValScales[variantIdx % 4], 0.28f, 0.78f);
-        const float s = grayscale ? anchorS : std::clamp(anchorS * 0.95f, 0.40f, 0.88f);
-        result.push_back(QColor::fromHsvF(h, s, v));
-        ++variantIdx;
-    }
-
-    return result;
+    return AdaptiveBackdrop::extractColors(image, false);
 }
 
 void FullscreenWindow::setupUi() {
@@ -995,15 +832,7 @@ void FullscreenWindow::refreshTrack() {
 }
 
 void FullscreenWindow::setAdaptiveImage(const QImage& image) {
-    const QVector<QColor> extracted = extractAdaptiveColors(image);
-    fromPalette_ = currentPalette_;
-    for (int i = 0; i < 5; ++i) {
-        targetPalette_[static_cast<std::size_t>(i)] =
-            i < extracted.size() ? extracted[i] : fallbackPalette()[static_cast<std::size_t>(i)];
-    }
-    paletteBlend_ = isVisible() ? 0.0 : 1.0;
-    if (!isVisible()) currentPalette_ = targetPalette_;
-    blurredBackdrop_ = buildBlurredBackdrop(image);
+    backdrop_.setImage(image, isVisible());
     update();
 }
 
@@ -1064,92 +893,14 @@ void FullscreenWindow::tickBackground() {
         bgClock_.start();
         return;
     }
-    const qreal dt = std::clamp(bgClock_.restart() / 1000.0, 0.0, 0.1);
-    const qreal speed = engine_.isPlaying() ? 1.0 : 0.35;
-    phase_ += dt * speed;
-
-    if (paletteBlend_ < 1.0) {
-        paletteBlend_ = std::min(1.0, paletteBlend_ + dt / 0.8);
-        for (std::size_t i = 0; i < currentPalette_.size(); ++i) {
-            currentPalette_[i] = lerpColor(fromPalette_[i], targetPalette_[i], paletteBlend_);
-        }
+    if (backdrop_.tick(bgClock_.restart() / 1000.0, engine_.isPlaying(), true)) {
+        update();
     }
-    update();
 }
 
-void FullscreenWindow::paintEvent(QPaintEvent*) {
+void FullscreenWindow::paintEvent(QPaintEvent* event) {
     QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-
-    const QRectF r(rect());
-    if (r.isEmpty()) return;
-
-    // 1. Base dark gradient derived from primary adaptive color.
-    QLinearGradient base(r.topLeft(), r.bottomRight());
-    base.setColorAt(0.0, currentPalette_[0].darker(230));
-    base.setColorAt(1.0, QColor(9, 10, 15));
-    painter.fillRect(r, base);
-
-    // 2. Soft drifting blurred album art layer when cover exists.
-    if (!blurredBackdrop_.isNull()) {
-        painter.save();
-        painter.setOpacity(0.30);
-        const qreal scale = 1.35 * std::max(r.width() / blurredBackdrop_.width(),
-                                            r.height() / blurredBackdrop_.height());
-        const qreal drawW = blurredBackdrop_.width() * scale;
-        const qreal drawH = blurredBackdrop_.height() * scale;
-        const qreal dx = std::sin(phase_ * 0.23) * r.width() * 0.05;
-        const qreal dy = std::cos(phase_ * 0.19) * r.height() * 0.05;
-        const QRectF target((r.width() - drawW) / 2.0 + dx,
-                            (r.height() - drawH) / 2.0 + dy,
-                            drawW, drawH);
-        painter.drawImage(target, blurredBackdrop_);
-        painter.restore();
-    }
-
-    // 3. Five overlapping living radial color orbs on non-repeating Lissajous paths.
-    struct OrbSpec {
-        qreal fx;
-        qreal fy;
-        qreal px;
-        qreal py;
-        qreal baseRadius;
-        int alpha;
-    };
-    static constexpr std::array<OrbSpec, 5> kOrbs = {{
-        {0.29, 0.37, 0.2, 1.1, 0.62, 175},
-        {0.41, 0.23, 1.7, 2.4, 0.56, 155},
-        {0.17, 0.43, 3.1, 0.5, 0.66, 145},
-        {0.31, 0.19, 4.3, 3.8, 0.52, 135},
-        {0.23, 0.33, 5.2, 2.0, 0.58, 125},
-    }};
-    const qreal maxDim = std::max(r.width(), r.height());
-    for (std::size_t i = 0; i < kOrbs.size(); ++i) {
-        const OrbSpec& spec = kOrbs[i];
-        const qreal cx = r.width() * (0.5 + 0.36 * std::sin(phase_ * spec.fx + spec.px));
-        const qreal cy = r.height() * (0.5 + 0.36 * std::cos(phase_ * spec.fy + spec.py));
-        const qreal breath = 1.0 + 0.10 * std::sin(phase_ * (0.27 + i * 0.07) + spec.py);
-        const qreal radius = maxDim * spec.baseRadius * breath;
-
-        QColor center = currentPalette_[i];
-        center.setAlpha(spec.alpha);
-        QColor edge = center;
-        edge.setAlpha(0);
-
-        QRadialGradient orb(QPointF(cx, cy), radius);
-        orb.setColorAt(0.0, center);
-        orb.setColorAt(0.55, QColor(center.red(), center.green(), center.blue(),
-                                    spec.alpha / 3));
-        orb.setColorAt(1.0, edge);
-        painter.fillRect(r, orb);
-    }
-
-    // 4. Contrast scrim + edge vignette to guarantee crisp white typography.
-    QRadialGradient scrim(r.center(), maxDim * 0.78);
-    scrim.setColorAt(0.0, QColor(8, 8, 12, 65));
-    scrim.setColorAt(1.0, QColor(5, 5, 10, 155));
-    painter.fillRect(r, scrim);
+    backdrop_.paint(painter, rect(), event->rect());
 }
 
 void FullscreenWindow::resizeEvent(QResizeEvent* event) {

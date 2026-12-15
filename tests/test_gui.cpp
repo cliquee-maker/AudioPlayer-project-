@@ -4,6 +4,7 @@
 #include "api/MusicBrainzClient.hpp"
 #include "audio/AudioEngine.hpp"
 #include "db/Database.hpp"
+#include "gui/AdaptiveBackdrop.hpp"
 #include "gui/AlbumCoverWidget.hpp"
 #include "gui/AppTranslator.hpp"
 #include "gui/ControlPanel.hpp"
@@ -225,6 +226,7 @@ private slots:
     void musicBrainzAndListenBrainzShowSimilarAndSideProjects();
     void languageSwitchTranslatesUiAndPersists();
     void themeSwitchAppliesStylesheetAndPersists();
+    void adaptiveThemePersistsAndRendersVibrantBackdrop();
     void miniModeTogglesAndRestoresMainWindow();
     void fullscreenModeAdaptiveBackdropLyricsAndToggle();
     void shortcutsWorkAndIgnoreSearchInput();
@@ -1174,6 +1176,110 @@ void GuiTest::themeSwitchAppliesStylesheetAndPersists() {
     QCOMPARE(QSettings().value(QStringLiteral("personalization/theme")).toString(),
              QStringLiteral("system"));
 
+    QSettings().clear();
+}
+
+void GuiTest::adaptiveThemePersistsAndRendersVibrantBackdrop() {
+    QSettings().clear();
+    ThemeManager::apply(QStringLiteral("system"));
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString file = writeAudioFile(dir, QStringLiteral("vibrant.mp3"));
+    QVERIFY(!file.isEmpty());
+
+    MusicLibrary library;
+    Playlist queue;
+    Track track = makeTrackFromFile(file);
+    track.title = QStringLiteral("Aurora");
+    track.artist = QStringLiteral("Artist");
+    QImage warmImg(64, 64, QImage::Format_RGB32);
+    warmImg.fill(QColor(215, 70, 35));
+    {
+        QBuffer buffer(&track.coverData);
+        QVERIFY(buffer.open(QIODevice::WriteOnly));
+        QVERIFY(warmImg.save(&buffer, "PNG"));
+    }
+    queue.add(track);
+    queue.setCurrentIndex(0);
+
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats;
+    MainWindow window(engine, library, queue, store, stats);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* darkAction = window.findChild<QAction*>(QStringLiteral("themeDarkAction"));
+    auto* lightAction = window.findChild<QAction*>(QStringLiteral("themeLightAction"));
+    auto* adaptiveAction = window.findChild<QAction*>(QStringLiteral("themeAdaptiveAction"));
+    auto* systemAction = window.findChild<QAction*>(QStringLiteral("themeSystemAction"));
+    QVERIFY(darkAction != nullptr);
+    QVERIFY(lightAction != nullptr);
+    QVERIFY(adaptiveAction != nullptr);
+    QVERIFY(systemAction != nullptr);
+
+    darkAction->trigger();
+    const QString darkCss = qApp->styleSheet();
+    lightAction->trigger();
+    const QString lightCss = qApp->styleSheet();
+
+    adaptiveAction->trigger();
+    const QString adaptiveCss = qApp->styleSheet();
+    QCOMPARE(ThemeManager::currentTheme(), QStringLiteral("adaptive"));
+    QCOMPARE(QSettings().value(QStringLiteral("personalization/theme")).toString(),
+             QStringLiteral("adaptive"));
+    QVERIFY(!adaptiveCss.isEmpty());
+    QVERIFY(adaptiveCss != darkCss);
+    QVERIFY(adaptiveCss != lightCss);
+
+    const QVector<QColor> fallback = AdaptiveBackdrop::extractColors(QImage(), true);
+    QCOMPARE(fallback.size(), 5);
+    for (const QColor& c : fallback) {
+        QVERIFY(c.isValid());
+        QVERIFY(c.saturationF() >= 0.5);
+    }
+
+    const QVector<QColor> calm = AdaptiveBackdrop::extractColors(warmImg, false);
+    const QVector<QColor> vibrant = AdaptiveBackdrop::extractColors(warmImg, true);
+    QCOMPARE(calm.size(), 5);
+    QCOMPARE(vibrant.size(), 5);
+    QVERIFY(vibrant.first().saturationF() >= calm.first().saturationF());
+    QVERIFY(vibrant.first().valueF() >= calm.first().valueF());
+
+    AdaptiveBackdrop backdrop(true, false);
+    QVERIFY(!backdrop.isTransitioning());
+    backdrop.setImage(warmImg, true);
+    QVERIFY(backdrop.isTransitioning());
+    for (int i = 0; i < 6; ++i) {
+        backdrop.tick(0.1, false, false);
+    }
+    QVERIFY(!backdrop.isTransitioning());
+
+    QVERIFY(!window.grab().isNull());
+
+    auto* miniModeAction = window.findChild<QAction*>(QStringLiteral("miniModeAction"));
+    QVERIFY(miniModeAction != nullptr);
+    miniModeAction->trigger();
+    QApplication::processEvents();
+    MiniPlayerWindow* mini = nullptr;
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* candidate = qobject_cast<MiniPlayerWindow*>(w)) {
+            mini = candidate;
+            break;
+        }
+    }
+    QVERIFY(mini != nullptr);
+    QVERIFY(mini->isVisible());
+    QVERIFY(!mini->grab().isNull());
+
+    auto* expandBtn = mini->findChild<QToolButton*>(QStringLiteral("miniExpandButton"));
+    QVERIFY(expandBtn != nullptr);
+    expandBtn->click();
+    QApplication::processEvents();
+
+    systemAction->trigger();
+    QVERIFY(qApp->styleSheet().isEmpty());
     QSettings().clear();
 }
 

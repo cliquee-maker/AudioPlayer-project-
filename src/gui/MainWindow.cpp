@@ -41,6 +41,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QHideEvent>
+#include <QImage>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -49,16 +51,20 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPaintEvent>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QSet>
 #include <QSettings>
 #include <QShortcut>
+#include <QShowEvent>
 #include <QSpacerItem>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTextEdit>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -107,7 +113,26 @@ MainWindow::MainWindow(AudioEngine& engine, MusicLibrary& library, Playlist& pla
     setupLayout();
     setupMenus();
     setupConnections();
+
+    adaptiveBgTimer_ = new QTimer(this);
+    adaptiveBgTimer_->setInterval(33);
+    connect(adaptiveBgTimer_, &QTimer::timeout, this, [this] {
+        if (!adaptiveBgClock_.isValid()) {
+            adaptiveBgClock_.start();
+            return;
+        }
+        if (adaptiveBackdrop_.tick(adaptiveBgClock_.restart() / 1000.0,
+                                   engine_.isPlaying(), false)) {
+            update();
+        }
+        if (!adaptiveBackdrop_.isTransitioning()) {
+            adaptiveBgTimer_->stop();
+        }
+    });
+
     openTrackAt(playlist_.currentIndex());
+    refreshAdaptiveCover();
+    syncAdaptiveThemeState();
 
     setWindowTitle(QStringLiteral("LOCAL AUDIO PLAYER"));
     resize(760, 560);
@@ -318,9 +343,13 @@ void MainWindow::setupMenus() {
     themeLightAction_ = themeMenu_->addAction(QString());
     themeLightAction_->setObjectName(QStringLiteral("themeLightAction"));
     themeLightAction_->setCheckable(true);
+    themeAdaptiveAction_ = themeMenu_->addAction(QString());
+    themeAdaptiveAction_->setObjectName(QStringLiteral("themeAdaptiveAction"));
+    themeAdaptiveAction_->setCheckable(true);
     themeGroup->addAction(themeSystemAction_);
     themeGroup->addAction(themeDarkAction_);
     themeGroup->addAction(themeLightAction_);
+    themeGroup->addAction(themeAdaptiveAction_);
 
     const QString theme = ThemeManager::normalize(
         settings.value(QStringLiteral("personalization/theme"), QStringLiteral("system"))
@@ -329,6 +358,8 @@ void MainWindow::setupMenus() {
         themeDarkAction_->setChecked(true);
     } else if (theme == QStringLiteral("light")) {
         themeLightAction_->setChecked(true);
+    } else if (theme == QStringLiteral("adaptive")) {
+        themeAdaptiveAction_->setChecked(true);
     } else {
         themeSystemAction_->setChecked(true);
     }
@@ -339,9 +370,12 @@ void MainWindow::setupMenus() {
             chosen = QStringLiteral("dark");
         } else if (action == themeLightAction_) {
             chosen = QStringLiteral("light");
+        } else if (action == themeAdaptiveAction_) {
+            chosen = QStringLiteral("adaptive");
         }
         QSettings().setValue(QStringLiteral("personalization/theme"), chosen);
         ThemeManager::apply(chosen);
+        syncAdaptiveThemeState();
     });
 
     personalizationMenu_->addSeparator();
@@ -465,7 +499,9 @@ void MainWindow::setupConnections() {
     connect(&playlist_, &Playlist::currentChanged, this, [this](int index) {
         lyricsPanel_->setPositionMs(0);
         openTrackAt(index);
+        refreshAdaptiveCover();
     });
+    connect(&playlist_, &Playlist::changed, this, &MainWindow::refreshAdaptiveCover);
     connect(queuePanel_, &QueuePanel::playRequested, this, [this](int index) {
         if (index < 0 || index >= playlist_.size()) return;
         playlist_.setCurrentIndex(index);
@@ -585,6 +621,7 @@ void MainWindow::retranslateUi() {
     themeSystemAction_->setText(tr("Системная"));
     themeDarkAction_->setText(tr("Тёмная"));
     themeLightAction_->setText(tr("Светлая"));
+    themeAdaptiveAction_->setText(tr("Адаптивная"));
     languageMenu_->setTitle(tr("Язык"));
 
     helpMenu_->setTitle(tr("Справка"));
@@ -784,11 +821,60 @@ void MainWindow::setFullscreenMode(bool enabled) {
     activateWindow();
 }
 
+void MainWindow::syncAdaptiveThemeState() {
+    const bool active =
+        isVisible() && ThemeManager::currentTheme() == QStringLiteral("adaptive") &&
+        adaptiveBackdrop_.isTransitioning();
+    if (adaptiveBgTimer_ != nullptr) {
+        if (active) {
+            adaptiveBgClock_.restart();
+            if (!adaptiveBgTimer_->isActive()) adaptiveBgTimer_->start();
+        } else {
+            adaptiveBgTimer_->stop();
+        }
+    }
+    update();
+}
+
+void MainWindow::refreshAdaptiveCover() {
+    const Track* track = playlist_.current();
+    QImage img;
+    if (track != nullptr && !track->coverData.isEmpty()) {
+        img.loadFromData(track->coverData);
+    }
+    const bool adaptive = ThemeManager::currentTheme() == QStringLiteral("adaptive");
+    adaptiveBackdrop_.setImage(img, isVisible() && adaptive);
+    if (adaptive) {
+        syncAdaptiveThemeState();
+    }
+}
+
 void MainWindow::changeEvent(QEvent* event) {
     if (event->type() == QEvent::LanguageChange) {
         retranslateUi();
+    } else if (event->type() == QEvent::StyleChange) {
+        syncAdaptiveThemeState();
     }
     QMainWindow::changeEvent(event);
+}
+
+void MainWindow::paintEvent(QPaintEvent* event) {
+    if (ThemeManager::currentTheme() == QStringLiteral("adaptive")) {
+        QPainter painter(this);
+        adaptiveBackdrop_.paint(painter, rect(), event->rect());
+        return;
+    }
+    QMainWindow::paintEvent(event);
+}
+
+void MainWindow::showEvent(QShowEvent* event) {
+    QMainWindow::showEvent(event);
+    syncAdaptiveThemeState();
+}
+
+void MainWindow::hideEvent(QHideEvent* event) {
+    if (adaptiveBgTimer_ != nullptr) adaptiveBgTimer_->stop();
+    QMainWindow::hideEvent(event);
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
