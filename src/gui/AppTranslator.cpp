@@ -145,6 +145,21 @@ const QHash<QByteArray, QString>& englishTable() {
         {"HTTPS недоступен: установите OpenSSL",
          QStringLiteral("HTTPS is unavailable: install OpenSSL")},
 
+        // --- Статистика прослушиваний ---
+        {"Статистика", QStringLiteral("Statistics")},
+        {"Статистика прослушиваний", QStringLiteral("Listening statistics")},
+        {"Неделя", QStringLiteral("Week")},
+        {"Месяц", QStringLiteral("Month")},
+        {"Год", QStringLiteral("Year")},
+        {"Топ-5 треков", QStringLiteral("Top 5 tracks")},
+        {"Топ-5 исполнителей", QStringLiteral("Top 5 artists")},
+        {"Время прослушивания: %1", QStringLiteral("Listening time: %1")},
+        {"Пока нет прослушиваний за этот период",
+         QStringLiteral("No listening history for this period yet")},
+        {"%1 ч %2 мин", QStringLiteral("%1 h %2 min")},
+        {"%1 мин", QStringLiteral("%1 min")},
+        {"%1 с", QStringLiteral("%1 s")},
+
         // --- LibraryModel и LibraryPanel ---
         {"Название", QStringLiteral("Title")},
         {"Исполнитель", QStringLiteral("Artist")},
@@ -183,6 +198,19 @@ const QHash<QByteArray, QString>& englishTable() {
         {"Убрать из очереди", QStringLiteral("Remove from queue")},
 
         // --- LyricsPanel и ответы LRCLIB ---
+        {"Синхронизация текста", QStringLiteral("Lyrics sync")},
+        {"Текст раньше на 0,5 с", QStringLiteral("Lyrics earlier by 0.5 s")},
+        {"Текст позже на 0,5 с", QStringLiteral("Lyrics later by 0.5 s")},
+        {"Задать смещение…", QStringLiteral("Set offset…")},
+        {"Сбросить смещение текста", QStringLiteral("Reset lyrics offset")},
+        {"Смещение текста: %1 мс", QStringLiteral("Lyrics offset: %1 ms")},
+        {"Смещение текста", QStringLiteral("Lyrics offset")},
+        {"Смещение текста в миллисекундах:\n"
+         "положительное — текст показывается раньше,\n"
+         "отрицательное — позже.",
+         QStringLiteral("Lyrics offset in milliseconds:\n"
+                        "positive — lyrics appear earlier,\n"
+                        "negative — later.")},
         {"Здесь появится текст песни…", QStringLiteral("Lyrics will appear here…")},
         {"Нажмите на строку для перемотки", QStringLiteral("Click a line to seek")},
         {"Загрузка текста…", QStringLiteral("Loading lyrics…")},

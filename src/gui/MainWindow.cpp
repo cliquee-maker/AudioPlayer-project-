@@ -17,6 +17,7 @@
 #include "gui/PlaylistsPanel.hpp"
 #include "gui/QueuePanel.hpp"
 #include "gui/RecommendationsPanel.hpp"
+#include "gui/StatisticsDialog.hpp"
 #include "gui/ThemeManager.hpp"
 #include "gui/TrackInfoPanel.hpp"
 #include "gui/Visualizer.hpp"
@@ -25,6 +26,7 @@
 #include "library/PlaylistStore.hpp"
 #include "library/Track.hpp"
 #include "lyrics/LyricsService.hpp"
+#include "lyrics/LyricsSync.hpp"
 #include "lyrics/LyricsTypes.hpp"
 #include "recommend/RecommendationService.hpp"
 #include "stats/ListeningStats.hpp"
@@ -290,6 +292,43 @@ void MainWindow::setupMenus() {
     equalizerAction_ = serviceMenu_->addAction(QString());
     equalizerAction_->setIcon(style()->standardIcon(QStyle::SP_MediaVolume));
 
+    lyricsSyncMenu_ = serviceMenu_->addMenu(QString());
+    lyricsSyncMenu_->setObjectName(QStringLiteral("lyricsSyncMenu"));
+    lyricsOffsetInfoAction_ = lyricsSyncMenu_->addAction(QString());
+    lyricsOffsetInfoAction_->setObjectName(QStringLiteral("lyricsOffsetInfoAction"));
+    lyricsOffsetInfoAction_->setEnabled(false);
+    lyricsEarlierAction_ = lyricsSyncMenu_->addAction(QString());
+    lyricsEarlierAction_->setObjectName(QStringLiteral("lyricsEarlierAction"));
+    lyricsEarlierAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+]")));
+    lyricsLaterAction_ = lyricsSyncMenu_->addAction(QString());
+    lyricsLaterAction_->setObjectName(QStringLiteral("lyricsLaterAction"));
+    lyricsLaterAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+[")));
+    lyricsOffsetDialogAction_ = lyricsSyncMenu_->addAction(QString());
+    lyricsOffsetDialogAction_->setObjectName(QStringLiteral("lyricsOffsetDialogAction"));
+    lyricsSyncMenu_->addSeparator();
+    lyricsResetOffsetAction_ = lyricsSyncMenu_->addAction(QString());
+    lyricsResetOffsetAction_->setObjectName(QStringLiteral("lyricsResetOffsetAction"));
+
+    lyricsSyncOffsetMs_ = lyrics_sync::loadOffsetMs();
+    connect(lyricsEarlierAction_, &QAction::triggered, this,
+            [this] { adjustLyricsSyncOffset(lyrics_sync::kStepMs); });
+    connect(lyricsLaterAction_, &QAction::triggered, this,
+            [this] { adjustLyricsSyncOffset(-lyrics_sync::kStepMs); });
+    connect(lyricsResetOffsetAction_, &QAction::triggered, this,
+            [this] { setLyricsSyncOffset(0); });
+    connect(lyricsOffsetDialogAction_, &QAction::triggered, this, [this] {
+        bool ok = false;
+        const int value = QInputDialog::getInt(
+            this, tr("Смещение текста"),
+            tr("Смещение текста в миллисекундах:\n"
+               "положительное — текст показывается раньше,\n"
+               "отрицательное — позже."),
+            lyricsSyncOffsetMs_, lyrics_sync::kMinOffsetMs,
+            lyrics_sync::kMaxOffsetMs, 100, &ok);
+        if (ok) setLyricsSyncOffset(value);
+    });
+    if (lyricsPanel_ != nullptr) lyricsPanel_->setSyncOffsetMs(lyricsSyncOffsetMs_);
+
     personalizationMenu_ = menuBar()->addMenu(QString());
     auto* volumeStyleGroup = new QActionGroup(this);
     volumeStyleGroup->setExclusive(true);
@@ -516,6 +555,10 @@ void MainWindow::setupConnections() {
             });
     connect(lyricsPanel_, &LyricsPanel::collapseRequested, this,
             [this] { applyDetailsExpanded(false); });
+    connect(lyricsPanel_, &LyricsPanel::syncOffsetAdjustRequested, this,
+            [this](qint64 deltaMs) { adjustLyricsSyncOffset(static_cast<int>(deltaMs)); });
+    connect(lyricsPanel_, &LyricsPanel::syncOffsetResetRequested, this,
+            [this] { setLyricsSyncOffset(0); });
     connect(queuePanel_, &QueuePanel::collapseRequested, this,
             [this] { applyDetailsExpanded(false); });
 
@@ -542,6 +585,11 @@ void MainWindow::setupConnections() {
             [this](const QString& name) { playStoredPlaylist(name, 0); });
     connect(recommendationsPanel_, &RecommendationsPanel::trackPlayRequested, this,
             &MainWindow::playStoredPlaylist);
+
+    connect(libraryPanel_, &LibraryPanel::statisticsRequested, this, [this] {
+        StatisticsDialog dialog(stats_, library_, this);
+        dialog.exec();
+    });
 
     connect(libraryPanel_, &LibraryPanel::trackPlaylistRequested, this,
             &MainWindow::addLibraryTrackToPlaylist);
@@ -670,6 +718,13 @@ void MainWindow::retranslateUi() {
     fullscreenModeAction_->setText(tr("Полноэкранный режим"));
     nextEffectAction_->setText(tr("Следующий эффект визуализации"));
     equalizerAction_->setText(tr("Эквалайзер…"));
+
+    lyricsSyncMenu_->setTitle(tr("Синхронизация текста"));
+    lyricsEarlierAction_->setText(tr("Текст раньше на 0,5 с"));
+    lyricsLaterAction_->setText(tr("Текст позже на 0,5 с"));
+    lyricsOffsetDialogAction_->setText(tr("Задать смещение…"));
+    lyricsResetOffsetAction_->setText(tr("Сбросить смещение текста"));
+    updateLyricsSyncActions();
 
     personalizationMenu_->setTitle(tr("Персонализация"));
     dialAction_->setText(tr("Круглая ручка громкости"));
@@ -865,6 +920,15 @@ void MainWindow::setFullscreenMode(bool enabled) {
                     control_, &ControlPanel::next);
             connect(fullscreenPlayer_.get(), &FullscreenWindow::exitRequested,
                     this, [this] { setFullscreenMode(false); });
+            connect(fullscreenPlayer_.get(),
+                    &FullscreenWindow::syncOffsetAdjustRequested, this,
+                    [this](qint64 deltaMs) {
+                        adjustLyricsSyncOffset(static_cast<int>(deltaMs));
+                    });
+            connect(fullscreenPlayer_.get(),
+                    &FullscreenWindow::syncOffsetResetRequested, this,
+                    [this] { setLyricsSyncOffset(0); });
+            fullscreenPlayer_->setSyncOffsetMs(lyricsSyncOffsetMs_);
         }
         switch (lyricsState_) {
         case LyricsState::Empty:
@@ -905,6 +969,29 @@ void MainWindow::selectThemeAction(const QString& theme) {
     } else {
         themeSystemAction_->setChecked(true);
     }
+}
+
+void MainWindow::setLyricsSyncOffset(int offsetMs) {
+    const int clamped = lyrics_sync::clampOffsetMs(offsetMs);
+    lyricsSyncOffsetMs_ = clamped;
+    lyrics_sync::saveOffsetMs(clamped);
+    if (lyricsPanel_ != nullptr) lyricsPanel_->setSyncOffsetMs(clamped);
+    if (fullscreenPlayer_) fullscreenPlayer_->setSyncOffsetMs(clamped);
+    updateLyricsSyncActions();
+}
+
+void MainWindow::adjustLyricsSyncOffset(int deltaMs) {
+    setLyricsSyncOffset(lyricsSyncOffsetMs_ + deltaMs);
+}
+
+void MainWindow::updateLyricsSyncActions() {
+    if (lyricsOffsetInfoAction_ == nullptr) return;
+    const QString signedOffset =
+        (lyricsSyncOffsetMs_ > 0 ? QStringLiteral("+") : QString()) +
+        QString::number(lyricsSyncOffsetMs_);
+    lyricsOffsetInfoAction_->setText(
+        tr("Смещение текста: %1 мс").arg(signedOffset));
+    lyricsResetOffsetAction_->setEnabled(lyricsSyncOffsetMs_ != 0);
 }
 
 void MainWindow::syncAdaptiveThemeState() {

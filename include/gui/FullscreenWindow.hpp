@@ -44,6 +44,10 @@ public:
     void setLyricsVisible(bool visible);
     bool isLyricsVisible() const;
 
+    // Смещение синхронизации: >0 — строки подсвечиваются раньше, <0 — позже.
+    void setSyncOffsetMs(qint64 offsetMs);
+    qint64 syncOffsetMs() const;
+
     static QVector<QColor> extractAdaptiveColors(const QImage& image);
 
 public slots:
@@ -53,6 +57,8 @@ signals:
     void prevRequested();
     void nextRequested();
     void exitRequested();
+    void syncOffsetAdjustRequested(qint64 deltaMs);
+    void syncOffsetResetRequested();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -77,6 +83,7 @@ private:
     void refreshRepeatButton();
     void refreshVolumeUi(int value);
     void updateLyricsDisplay();
+    void showLyricsContextMenu(const QPoint& pos);
     void applyLyricsVisibility();
     void updateCoverSize();
     void updateTrackLabels();
@@ -133,6 +140,7 @@ private:
     QVector<LrcLine> syncedLines_;
     int activeLine_ = -1;
     qint64 lastPositionMs_ = 0;
+    qint64 syncOffsetMs_ = 0;
     QString rawTitle_;
     QString rawArtist_;
 };
