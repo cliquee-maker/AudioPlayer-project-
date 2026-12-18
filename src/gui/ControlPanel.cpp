@@ -1,6 +1,8 @@
 #include "gui/ControlPanel.hpp"
 
 #include "audio/AudioEngine.hpp"
+#include "gui/ClickableSlider.hpp"
+#include "gui/TransportIcons.hpp"
 #include "gui/VolumeDial.hpp"
 #include "library/Playlist.hpp"
 #include "library/Track.hpp"
@@ -8,8 +10,8 @@
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPalette>
 #include <QSignalBlocker>
-#include <QSlider>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -27,42 +29,68 @@ QString formatMs(qint64 ms) {
 ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* parent,
                            QWidget* visualizer)
     : QWidget(parent), engine_(engine), playlist_(playlist) {
+    auto setupIconButton = [](QToolButton* button, const QString& objectName) {
+        button->setObjectName(objectName);
+        button->setProperty("transportStyle", QStringLiteral("icon"));
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setAutoRaise(true);
+    };
+
     prevBtn_ = new QToolButton(this);
-    prevBtn_->setText(QStringLiteral("⏮"));
+    setupIconButton(prevBtn_, QStringLiteral("prevButton"));
+    prevBtn_->setToolTip(tr("Предыдущий трек"));
+
     playBtn_ = new QToolButton(this);
-    playBtn_->setText(QStringLiteral("▶"));
-    playBtn_->setObjectName(QStringLiteral("playButton"));
+    setupIconButton(playBtn_, QStringLiteral("playButton"));
+
     stopBtn_ = new QToolButton(this);
-    stopBtn_->setText(QStringLiteral("⏹"));
+    setupIconButton(stopBtn_, QStringLiteral("stopButton"));
+    stopBtn_->setToolTip(tr("Стоп"));
+
     nextBtn_ = new QToolButton(this);
-    nextBtn_->setText(QStringLiteral("⏭"));
+    setupIconButton(nextBtn_, QStringLiteral("nextButton"));
+    nextBtn_->setToolTip(tr("Следующий трек"));
 
     repeatBtn_ = new QToolButton(this);
-    repeatBtn_->setText(QStringLiteral("↻"));
+    setupIconButton(repeatBtn_, QStringLiteral("repeatButton"));
     repeatBtn_->setCheckable(true);
     repeatBtn_->setToolTip(tr("Повтор: выкл"));
 
     effectBtn_ = new QToolButton(this);
-    effectBtn_->setText(QStringLiteral("✦"));
+    setupIconButton(effectBtn_, QStringLiteral("effectButton"));
     effectBtn_->setToolTip(tr("Эффект: Полосы"));
 
     shuffleBtn_ = new QToolButton(this);
-    shuffleBtn_->setText(QStringLiteral("🔀"));
+    setupIconButton(shuffleBtn_, QStringLiteral("shuffleButton"));
     shuffleBtn_->setCheckable(true);
     shuffleBtn_->setToolTip(tr("Перемешать"));
 
-    // Все кнопки управления одного размера — и транспорт, и режимы.
-    QSize buttonSize(34, 30);
-    for (QToolButton* button : {prevBtn_, playBtn_, stopBtn_, nextBtn_, repeatBtn_,
-                                effectBtn_, shuffleBtn_}) {
-        buttonSize = buttonSize.expandedTo(button->sizeHint());
-    }
-    for (QToolButton* button : {prevBtn_, playBtn_, stopBtn_, nextBtn_, repeatBtn_,
-                                effectBtn_, shuffleBtn_}) {
-        button->setFixedSize(buttonSize);
-    }
+    // Верхний ряд: назад, крупная play/pause, вперёд.
+    // Нижний ряд: перемешать, стоп, эффект, повтор (shuffle под prev, repeat под next).
+    const QSize navSize(38, 38);
+    const QSize playSize(52, 52);
+    const QSize modeSize(36, 36);
+    prevBtn_->setFixedSize(navSize);
+    nextBtn_->setFixedSize(navSize);
+    stopBtn_->setFixedSize(modeSize);
+    repeatBtn_->setFixedSize(modeSize);
+    effectBtn_->setFixedSize(modeSize);
+    shuffleBtn_->setFixedSize(modeSize);
+    playBtn_->setFixedSize(playSize);
 
-    seekSlider_ = new QSlider(Qt::Horizontal, this);
+    const QSize smallIcon(18, 18);
+    const QSize navIcon(20, 20);
+    const QSize playIcon(26, 26);
+    shuffleBtn_->setIconSize(smallIcon);
+    repeatBtn_->setIconSize(smallIcon);
+    effectBtn_->setIconSize(smallIcon);
+    stopBtn_->setIconSize(smallIcon);
+    prevBtn_->setIconSize(navIcon);
+    nextBtn_->setIconSize(navIcon);
+    playBtn_->setIconSize(playIcon);
+
+    seekSlider_ = new ClickableSlider(Qt::Horizontal, this);
+    seekSlider_->setObjectName(QStringLiteral("seekSlider"));
     seekSlider_->setRange(0, 0);
 
     timeLabel_ = new QLabel(QStringLiteral("00:00 / 00:00"), this);
@@ -73,32 +101,42 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     volumeDial_->setValue(static_cast<int>(engine_.volume()));
     volumeDial_->setFixedSize(volumeDial_->sizeHint());
 
-    volumeSlider_ = new QSlider(Qt::Horizontal, this);
+    volumeSlider_ = new ClickableSlider(Qt::Horizontal, this);
+    volumeSlider_->setObjectName(QStringLiteral("volumeSlider"));
     volumeSlider_->setRange(0, 100);
     volumeSlider_->setValue(static_cast<int>(engine_.volume()));
     volumeSlider_->setFixedWidth(140);
 
+    volumeIcon_ = new QLabel(this);
+    volumeIcon_->setObjectName(QStringLiteral("volumeIcon"));
+    volumeIcon_->setAccessibleName(tr("Громкость"));
+    volumeIcon_->setAlignment(Qt::AlignCenter);
+    volumeIcon_->setFixedSize(28, 28);
+
     auto* playbackButtons = new QVBoxLayout;
-    playbackButtons->setSpacing(6);
+    playbackButtons->setSpacing(4);
+    playbackButtons->addStretch(1);
 
     auto* transportRow = new QHBoxLayout;
-    transportRow->setSpacing(6);
+    transportRow->setSpacing(14);
+    transportRow->addStretch(1);
     transportRow->addWidget(prevBtn_);
     transportRow->addWidget(playBtn_);
-    transportRow->addWidget(stopBtn_);
     transportRow->addWidget(nextBtn_);
+    transportRow->addStretch(1);
 
-    // Три кнопки режимов равномерно по центру под транспортом.
     auto* modeRow = new QHBoxLayout;
-    modeRow->setSpacing(6);
+    modeRow->setSpacing(4);
     modeRow->addStretch(1);
-    modeRow->addWidget(repeatBtn_);
-    modeRow->addWidget(effectBtn_);
     modeRow->addWidget(shuffleBtn_);
+    modeRow->addWidget(stopBtn_);
+    modeRow->addWidget(effectBtn_);
+    modeRow->addWidget(repeatBtn_);
     modeRow->addStretch(1);
 
     playbackButtons->addLayout(transportRow);
     playbackButtons->addLayout(modeRow);
+    playbackButtons->addStretch(1);
 
     auto* seekRow = new QHBoxLayout;
     seekRow->setSpacing(6);
@@ -117,17 +155,28 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     volumeLabel_ = new QLabel(tr("Громкость"), this);
     volumeLabel_->setAlignment(Qt::AlignCenter);
 
+    // Обычный ползунок громкости с иконкой колонки слева.
+    const int sliderRowWidth = volumeIcon_->width() + 6 + volumeSlider_->width();
+    volumeSliderRow_ = new QWidget(this);
+    volumeSliderRow_->setObjectName(QStringLiteral("volumeSliderRow"));
+    volumeSliderRow_->setFixedSize(sliderRowWidth, qMax(volumeIcon_->height(), 28));
+    auto* sliderRowLayout = new QHBoxLayout(volumeSliderRow_);
+    sliderRowLayout->setContentsMargins(0, 0, 0, 0);
+    sliderRowLayout->setSpacing(6);
+    sliderRowLayout->addWidget(volumeIcon_, 0, Qt::AlignVCenter);
+    sliderRowLayout->addWidget(volumeSlider_, 1, Qt::AlignVCenter);
+
     // Высота области фиксирована по размеру ручки, чтобы нижняя панель
     // не «прыгала» при переключении вида регулятора.
     auto* volumeContent = new QWidget(this);
-    volumeContent->setFixedSize(qMax(volumeDial_->width(), volumeSlider_->width()),
+    volumeContent->setFixedSize(qMax(volumeDial_->width(), sliderRowWidth),
                                 volumeDial_->height());
     auto* volumeContentLayout = new QVBoxLayout(volumeContent);
     volumeContentLayout->setContentsMargins(0, 0, 0, 0);
     volumeContentLayout->setSpacing(0);
     volumeContentLayout->addStretch(1);
     volumeContentLayout->addWidget(volumeDial_, 0, Qt::AlignHCenter);
-    volumeContentLayout->addWidget(volumeSlider_, 0, Qt::AlignHCenter);
+    volumeContentLayout->addWidget(volumeSliderRow_, 0, Qt::AlignHCenter);
     volumeContentLayout->addStretch(1);
 
     auto* volumeBox = new QVBoxLayout;
@@ -155,6 +204,12 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
 
     connect(seekSlider_, &QSlider::sliderMoved, this, &ControlPanel::onSeekMoved);
     connect(seekSlider_, &QSlider::sliderReleased, this, &ControlPanel::onSeekReleased);
+    if (auto* clickableSeek = qobject_cast<ClickableSlider*>(seekSlider_)) {
+        connect(clickableSeek, &ClickableSlider::clickedValue, this, [this](int ms) {
+            refreshTimeLabel(ms);
+            engine_.seek(ms);
+        });
+    }
     connect(volumeDial_, &VolumeDial::valueChanged, this,
             &ControlPanel::onVolumeChanged);
     connect(volumeSlider_, &QSlider::valueChanged, this,
@@ -199,10 +254,12 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
         const QString tip = tr("Громкость: %1%").arg(intVol);
         volumeDial_->setToolTip(tip);
         volumeSlider_->setToolTip(tip);
+        volumeIcon_->setToolTip(tip);
+        refreshVolumeIcon();
     });
     connect(&engine_, &AudioEngine::mediaFinished, this, &ControlPanel::handleMediaFinished);
 
-    refreshRepeatButton();
+    refreshIcons();
     refreshTimeLabel(0);
 
     // Фиксируем высоту всей нижней панели, чтобы она не менялась
@@ -214,18 +271,28 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
 void ControlPanel::changeEvent(QEvent* event) {
     if (event->type() == QEvent::LanguageChange) {
         volumeLabel_->setText(tr("Громкость"));
+        volumeIcon_->setAccessibleName(tr("Громкость"));
+        prevBtn_->setToolTip(tr("Предыдущий трек"));
+        stopBtn_->setToolTip(tr("Стоп"));
+        nextBtn_->setToolTip(tr("Следующий трек"));
         shuffleBtn_->setToolTip(tr("Перемешать"));
         refreshRepeatButton();
         const QString tip = tr("Громкость: %1%").arg(volumeDial_->value());
         volumeDial_->setToolTip(tip);
         volumeSlider_->setToolTip(tip);
+        volumeIcon_->setToolTip(tip);
+    } else if (event->type() == QEvent::PaletteChange ||
+               event->type() == QEvent::StyleChange) {
+        refreshIcons();
     }
     QWidget::changeEvent(event);
 }
 
 void ControlPanel::setVolumeControlStyle(bool useDial) {
     volumeDial_->setVisible(useDial);
+    volumeSliderRow_->setVisible(!useDial);
     volumeSlider_->setVisible(!useDial);
+    volumeIcon_->setVisible(!useDial);
 }
 
 void ControlPanel::next() {
@@ -277,7 +344,7 @@ void ControlPanel::handleMediaFinished() {
 }
 
 void ControlPanel::onStateChanged(bool playing) {
-    playBtn_->setText(playing ? QStringLiteral("⏸") : QStringLiteral("▶"));
+    refreshPlayButton(playing);
 }
 
 void ControlPanel::onPositionChanged(qint64 ms) {
@@ -308,6 +375,8 @@ void ControlPanel::onVolumeChanged(int value) {
     const QString tip = tr("Громкость: %1%").arg(value);
     volumeDial_->setToolTip(tip);
     volumeSlider_->setToolTip(tip);
+    volumeIcon_->setToolTip(tip);
+    refreshVolumeIcon();
 }
 
 void ControlPanel::onRepeatClicked() {
@@ -341,18 +410,53 @@ void ControlPanel::setMuted(bool muted) {
     }
 }
 
+void ControlPanel::refreshIcons() {
+    const QColor normal = palette().color(QPalette::ButtonText);
+    const QColor checked = palette().color(QPalette::Highlight);
+    prevBtn_->setIcon(makeTransportIcon(TransportIcon::Previous, normal, checked));
+    stopBtn_->setIcon(makeTransportIcon(TransportIcon::Stop, normal, checked));
+    nextBtn_->setIcon(makeTransportIcon(TransportIcon::Next, normal, checked));
+    shuffleBtn_->setIcon(makeTransportIcon(TransportIcon::Shuffle, normal, checked));
+    effectBtn_->setIcon(makeTransportIcon(TransportIcon::Effect, normal, checked));
+    refreshPlayButton(engine_.isPlaying());
+    refreshRepeatButton();
+    refreshVolumeIcon();
+}
+
+void ControlPanel::refreshVolumeIcon() {
+    if (volumeIcon_ == nullptr) return;
+    const bool muted = volumeSlider_ != nullptr && volumeSlider_->value() <= 0;
+    QColor color = palette().color(QPalette::ButtonText);
+    color.setAlpha(190);
+    const QIcon icon = makeTransportIcon(
+        muted ? TransportIcon::VolumeMuted : TransportIcon::Volume, color);
+    volumeIcon_->setPixmap(icon.pixmap(QSize(26, 26)));
+}
+
+void ControlPanel::refreshPlayButton(bool playing) {
+    playBtn_->setIcon(makeTransportIcon(playing ? TransportIcon::Pause
+                                                : TransportIcon::Play,
+                                        transportPlayIconColor(palette())));
+    playBtn_->setToolTip(playing ? tr("Пауза") : tr("Играть"));
+}
+
 void ControlPanel::refreshRepeatButton() {
+    const QColor normal = palette().color(QPalette::ButtonText);
+    const QColor checked = palette().color(QPalette::Highlight);
     switch (playlist_.repeat()) {
     case Playlist::Repeat::Off:
         repeatBtn_->setChecked(false);
+        repeatBtn_->setIcon(makeTransportIcon(TransportIcon::Repeat, normal, checked));
         repeatBtn_->setToolTip(tr("Повтор: выкл"));
         break;
     case Playlist::Repeat::Track:
         repeatBtn_->setChecked(true);
+        repeatBtn_->setIcon(makeTransportIcon(TransportIcon::RepeatOne, normal, checked));
         repeatBtn_->setToolTip(tr("Повтор: трек"));
         break;
     case Playlist::Repeat::Playlist:
         repeatBtn_->setChecked(true);
+        repeatBtn_->setIcon(makeTransportIcon(TransportIcon::Repeat, normal, checked));
         repeatBtn_->setToolTip(tr("Повтор: список"));
         break;
     }

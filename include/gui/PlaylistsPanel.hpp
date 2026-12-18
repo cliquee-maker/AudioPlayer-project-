@@ -19,8 +19,10 @@ public:
 
 public slots:
     void createPlaylist();
+    void deletePlaylist();
     void addTracks();
     void addFiles(const QStringList& files);
+    void deleteTrack();
 
 signals:
     void backRequested();
@@ -33,6 +35,7 @@ protected:
 private:
     void refresh();
     void refreshTracks();
+    void updateButtons();
     QString selectedName() const;
 
     PlaylistStore& store_;
@@ -40,5 +43,7 @@ private:
     QListWidget* tracks_;
     QPushButton* addTracksButton_;
     QPushButton* playButton_;
+    QPushButton* deletePlaylistButton_;
+    QPushButton* deleteTrackButton_;
     std::function<void()> retranslateUi_;
 };

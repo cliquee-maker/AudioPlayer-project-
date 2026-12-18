@@ -175,14 +175,53 @@ QToolButton:checked {
     color: #ffffff;
 }
 
-QToolButton#playButton, QToolButton#miniPlayButton {
-    background-color: rgba(255, 255, 255, 225);
-    color: #0f172a;
-    border: 1px solid rgba(255, 255, 255, 255);
-    font-weight: bold;
+QToolButton[transportStyle="icon"] {
+    background: transparent;
+    border: none;
+    border-radius: 18px;
+    padding: 0;
 }
 
-QToolButton#playButton:hover, QToolButton#miniPlayButton:hover {
+QToolButton[transportStyle="icon"]:hover {
+    background-color: rgba(255, 255, 255, 34);
+    border: none;
+}
+
+QToolButton[transportStyle="icon"]:pressed {
+    background-color: rgba(255, 255, 255, 18);
+}
+
+QToolButton[transportStyle="icon"]:checked {
+    background-color: rgba(255, 255, 255, 50);
+    border: none;
+}
+
+QToolButton[transportStyle="icon"]:disabled {
+    background: transparent;
+    border: none;
+}
+
+QToolButton#playButton {
+    background-color: #f8fafc;
+    color: #0f172a;
+    border: none;
+    border-radius: 26px;
+    padding: 0;
+}
+
+QToolButton#playButton:hover {
+    background-color: #ffffff;
+}
+
+QToolButton#miniPlayButton {
+    background-color: #f8fafc;
+    color: #0f172a;
+    border: none;
+    border-radius: 15px;
+    padding: 0;
+}
+
+QToolButton#miniPlayButton:hover {
     background-color: #ffffff;
 }
 

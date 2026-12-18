@@ -1,6 +1,8 @@
 #include "gui/FullscreenWindow.hpp"
 
 #include "audio/AudioEngine.hpp"
+#include "gui/ClickableSlider.hpp"
+#include "gui/TransportIcons.hpp"
 #include "library/Playlist.hpp"
 #include "library/Track.hpp"
 
@@ -32,9 +34,12 @@
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QTextEdit>
+#include <QTextLayout>
+#include <QTextOption>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QtMath>
 
 #include <algorithm>
 #include <limits>
@@ -52,6 +57,49 @@ QString formatMs(qint64 ms) {
     return QStringLiteral("%1:%2")
         .arg(total / 60, 2, 10, QLatin1Char('0'))
         .arg(total % 60, 2, 10, QLatin1Char('0'));
+}
+
+QString formatWrappedText(const QString& text, const QFont& font, int maxWidth,
+                          int maxLines, int& outHeight) {
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty() || maxWidth <= 0 || maxLines <= 0) {
+        outHeight = 0;
+        return {};
+    }
+
+    QTextOption option;
+    option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+
+    QTextLayout layout(trimmed, font);
+    layout.setTextOption(option);
+    layout.beginLayout();
+
+    QStringList lines;
+    int lastLineStart = 0;
+    qreal totalHeight = 0.0;
+    bool overflow = false;
+
+    while (true) {
+        QTextLine line = layout.createLine();
+        if (!line.isValid()) break;
+        line.setLineWidth(maxWidth);
+        if (lines.size() == maxLines) {
+            overflow = true;
+            break;
+        }
+        lastLineStart = line.textStart();
+        lines.append(trimmed.mid(line.textStart(), line.textLength()).trimmed());
+        totalHeight += line.height();
+    }
+    layout.endLayout();
+
+    if (overflow && !lines.isEmpty()) {
+        lines.last() = QFontMetrics(font).elidedText(
+            trimmed.mid(lastLineStart).trimmed(), Qt::ElideRight, maxWidth);
+    }
+
+    outHeight = std::max(QFontMetrics(font).height(), qCeil(totalHeight)) + 4;
+    return lines.join(QLatin1Char('\n'));
 }
 
 class FullscreenLyricsDelegate : public QStyledItemDelegate {
@@ -246,40 +294,57 @@ void FullscreenWindow::setupUi() {
     titleLabel_ = new QLabel(leftColumn_);
     titleLabel_->setObjectName(QStringLiteral("fullscreenTitleLabel"));
     titleLabel_->setAlignment(Qt::AlignCenter);
-    titleLabel_->setWordWrap(true);
-    titleLabel_->setMaximumWidth(460);
+    titleLabel_->setWordWrap(false);
+    QFont titleFont = titleLabel_->font();
+    titleFont.setPixelSize(22);
+    titleFont.setBold(true);
+    titleLabel_->setFont(titleFont);
 
     artistLabel_ = new QLabel(leftColumn_);
     artistLabel_->setObjectName(QStringLiteral("fullscreenArtistLabel"));
     artistLabel_->setAlignment(Qt::AlignCenter);
-    artistLabel_->setWordWrap(true);
-    artistLabel_->setMaximumWidth(460);
+    artistLabel_->setWordWrap(false);
+    QFont artistFont = artistLabel_->font();
+    artistFont.setPixelSize(14);
+    artistLabel_->setFont(artistFont);
+
+    const QColor transportColor(255, 255, 255);
+    const QColor transportChecked(255, 255, 255);
 
     shuffleBtn_ = new QToolButton(leftColumn_);
     shuffleBtn_->setObjectName(QStringLiteral("fullscreenShuffleButton"));
-    shuffleBtn_->setText(QStringLiteral("🔀"));
+    shuffleBtn_->setIcon(
+        makeTransportIcon(TransportIcon::Shuffle, transportColor, transportChecked));
+    shuffleBtn_->setIconSize(QSize(18, 18));
     shuffleBtn_->setCheckable(true);
     shuffleBtn_->setChecked(playlist_.shuffle());
     shuffleBtn_->setFixedSize(36, 36);
 
     prevBtn_ = new QToolButton(leftColumn_);
     prevBtn_->setObjectName(QStringLiteral("fullscreenPrevButton"));
-    prevBtn_->setText(QStringLiteral("⏮"));
+    prevBtn_->setIcon(
+        makeTransportIcon(TransportIcon::Previous, transportColor, transportChecked));
+    prevBtn_->setIconSize(QSize(20, 20));
     prevBtn_->setFixedSize(40, 40);
 
     playBtn_ = new QToolButton(leftColumn_);
     playBtn_->setObjectName(QStringLiteral("fullscreenPlayButton"));
-    playBtn_->setText(QStringLiteral("▶"));
+    playBtn_->setIcon(makeTransportIcon(TransportIcon::Play, QColor(QStringLiteral("#141418"))));
+    playBtn_->setIconSize(QSize(24, 24));
     playBtn_->setFixedSize(46, 46);
 
     nextBtn_ = new QToolButton(leftColumn_);
     nextBtn_->setObjectName(QStringLiteral("fullscreenNextButton"));
-    nextBtn_->setText(QStringLiteral("⏭"));
+    nextBtn_->setIcon(
+        makeTransportIcon(TransportIcon::Next, transportColor, transportChecked));
+    nextBtn_->setIconSize(QSize(20, 20));
     nextBtn_->setFixedSize(40, 40);
 
     repeatBtn_ = new QToolButton(leftColumn_);
     repeatBtn_->setObjectName(QStringLiteral("fullscreenRepeatButton"));
-    repeatBtn_->setText(QStringLiteral("↻"));
+    repeatBtn_->setIcon(
+        makeTransportIcon(TransportIcon::Repeat, transportColor, transportChecked));
+    repeatBtn_->setIconSize(QSize(18, 18));
     repeatBtn_->setCheckable(true);
     repeatBtn_->setFixedSize(36, 36);
 
@@ -298,7 +363,7 @@ void FullscreenWindow::setupUi() {
     elapsedLabel_->setMinimumWidth(42);
     elapsedLabel_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
 
-    seekSlider_ = new QSlider(Qt::Horizontal, leftColumn_);
+    seekSlider_ = new ClickableSlider(Qt::Horizontal, leftColumn_);
     seekSlider_->setObjectName(QStringLiteral("fullscreenSeekSlider"));
     const int maxDur = static_cast<int>(
         std::min<qint64>(engine_.durationMs(), std::numeric_limits<int>::max()));
@@ -336,7 +401,7 @@ void FullscreenWindow::setupUi() {
     muteBtn_->setCheckable(true);
     muteBtn_->setFixedSize(32, 32);
 
-    volumeSlider_ = new QSlider(Qt::Horizontal, leftColumn_);
+    volumeSlider_ = new ClickableSlider(Qt::Horizontal, leftColumn_);
     volumeSlider_->setObjectName(QStringLiteral("fullscreenVolumeSlider"));
     volumeSlider_->setRange(0, 100);
     volumeSlider_->setFixedWidth(104);
@@ -622,6 +687,8 @@ void FullscreenWindow::applyStyleSheet() {
 
 void FullscreenWindow::retranslateUi() {
     shuffleBtn_->setToolTip(tr("Перемешать"));
+    prevBtn_->setToolTip(tr("Предыдущий трек"));
+    nextBtn_->setToolTip(tr("Следующий трек"));
     exitBtn_->setToolTip(tr("Выйти из полноэкранного режима"));
     lyricsToggleBtn_->setText(tr("Текст"));
     lyricsToggleBtn_->setToolTip(
@@ -630,7 +697,9 @@ void FullscreenWindow::retranslateUi() {
     refreshRepeatButton();
     refreshVolumeUi(volumeSlider_->value());
     if (playlist_.current() == nullptr) {
-        titleLabel_->setText(tr("—"));
+        rawTitle_ = tr("—");
+        rawArtist_.clear();
+        updateTrackLabels();
     }
     updateLyricsDisplay();
 }
@@ -695,6 +764,44 @@ void FullscreenWindow::updateCoverSize() {
     const int maxByWidth = lyricsVisible_ ? std::max(200, qRound(w * 0.34))
                                           : std::max(200, qRound(w * 0.55));
     coverWidget_->setTargetSize(std::min(maxByHeight, maxByWidth));
+    updateTrackLabels();
+}
+
+void FullscreenWindow::updateTrackLabels() {
+    if (titleLabel_ == nullptr || artistLabel_ == nullptr) return;
+
+    const int coverSide = coverWidget_ != nullptr ? coverWidget_->width() : 280;
+    const int maxAvail = (leftColumn_ != nullptr && leftColumn_->width() > 40)
+                             ? leftColumn_->width() - 24
+                             : 460;
+    const int upperBound = std::max(240, std::min(460, maxAvail));
+    const int textWidth = std::clamp(std::max(coverSide + 60, 320), 240, upperBound);
+
+    titleLabel_->ensurePolished();
+    artistLabel_->ensurePolished();
+
+    int titleH = 0;
+    const QString wrappedTitle =
+        formatWrappedText(rawTitle_, titleLabel_->font(), textWidth, 2, titleH);
+    titleLabel_->setFixedWidth(textWidth);
+    titleLabel_->setFixedHeight(std::max(titleH, QFontMetrics(titleLabel_->font()).height() + 4));
+    titleLabel_->setText(wrappedTitle);
+    titleLabel_->setToolTip(wrappedTitle.contains(QChar(0x2026)) ? rawTitle_ : QString());
+
+    if (rawArtist_.trimmed().isEmpty()) {
+        artistLabel_->clear();
+        artistLabel_->setToolTip(QString());
+        artistLabel_->setVisible(false);
+    } else {
+        int artistH = 0;
+        const QString wrappedArtist =
+            formatWrappedText(rawArtist_, artistLabel_->font(), textWidth, 2, artistH);
+        artistLabel_->setVisible(true);
+        artistLabel_->setFixedWidth(textWidth);
+        artistLabel_->setFixedHeight(artistH);
+        artistLabel_->setText(wrappedArtist);
+        artistLabel_->setToolTip(wrappedArtist.contains(QChar(0x2026)) ? rawArtist_ : QString());
+    }
 }
 
 void FullscreenWindow::setPositionMs(qint64 positionMs) {
@@ -808,8 +915,9 @@ void FullscreenWindow::refreshTrack() {
     const Track* track = playlist_.current();
     if (track == nullptr) {
         coverWidget_->clearCover();
-        titleLabel_->setText(tr("—"));
-        artistLabel_->clear();
+        rawTitle_ = tr("—");
+        rawArtist_.clear();
+        updateTrackLabels();
         setAdaptiveImage(QImage());
         return;
     }
@@ -827,8 +935,9 @@ void FullscreenWindow::refreshTrack() {
     if (title.isEmpty()) {
         title = QString::fromStdString(track->path.filename().string());
     }
-    titleLabel_->setText(title);
-    artistLabel_->setText(track->artist);
+    rawTitle_ = title;
+    rawArtist_ = track->artist;
+    updateTrackLabels();
 }
 
 void FullscreenWindow::setAdaptiveImage(const QImage& image) {
@@ -837,7 +946,10 @@ void FullscreenWindow::setAdaptiveImage(const QImage& image) {
 }
 
 void FullscreenWindow::refreshPlaybackState(bool playing) {
-    playBtn_->setText(playing ? QStringLiteral("⏸") : QStringLiteral("▶"));
+    playBtn_->setIcon(makeTransportIcon(playing ? TransportIcon::Pause
+                                                : TransportIcon::Play,
+                                        QColor(QStringLiteral("#141418"))));
+    playBtn_->setToolTip(playing ? tr("Пауза") : tr("Играть"));
 }
 
 void FullscreenWindow::refreshTime(qint64 shownMs) {
@@ -846,20 +958,25 @@ void FullscreenWindow::refreshTime(qint64 shownMs) {
 }
 
 void FullscreenWindow::refreshRepeatButton() {
+    const QColor normal(255, 255, 255);
+    const QColor checkedColor(255, 255, 255);
     switch (playlist_.repeat()) {
     case Playlist::Repeat::Off:
         repeatBtn_->setChecked(false);
-        repeatBtn_->setText(QStringLiteral("↻"));
+        repeatBtn_->setIcon(
+            makeTransportIcon(TransportIcon::Repeat, normal, checkedColor));
         repeatBtn_->setToolTip(tr("Повтор: выкл"));
         break;
     case Playlist::Repeat::Track:
         repeatBtn_->setChecked(true);
-        repeatBtn_->setText(QStringLiteral("↻1"));
+        repeatBtn_->setIcon(
+            makeTransportIcon(TransportIcon::RepeatOne, normal, checkedColor));
         repeatBtn_->setToolTip(tr("Повтор: трек"));
         break;
     case Playlist::Repeat::Playlist:
         repeatBtn_->setChecked(true);
-        repeatBtn_->setText(QStringLiteral("↻"));
+        repeatBtn_->setIcon(
+            makeTransportIcon(TransportIcon::Repeat, normal, checkedColor));
         repeatBtn_->setToolTip(tr("Повтор: список"));
         break;
     }

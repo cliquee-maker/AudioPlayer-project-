@@ -6,6 +6,7 @@
 #include "lyrics/LyricsTypes.hpp"
 
 #include <QElapsedTimer>
+#include <QList>
 #include <QMainWindow>
 #include <QStringList>
 
@@ -74,11 +75,13 @@ private:
     void playStoredPlaylist(const QString& name, int startIndex);
     void appendTrackToQueue(const Track& track);
     void addLibraryTrackToPlaylist(int sourceRow);
+    void addLibraryTracksToPlaylist(const QList<int>& sourceRows);
     void applyDetailsExpanded(bool expanded);
     void showDetailsMenu(const QPoint& globalPos);
 
     void showLibrary();
     void showPlaylists();
+    void selectThemeAction(const QString& theme);
     void setMiniMode(bool enabled);
     void setFullscreenMode(bool enabled);
     void refreshApiRecommendations();
@@ -146,6 +149,7 @@ private:
     QAction* themeDarkAction_ = nullptr;
     QAction* themeLightAction_ = nullptr;
     QAction* themeAdaptiveAction_ = nullptr;
+    QAction* themeCustomAction_ = nullptr;
     QMenu* languageMenu_ = nullptr;
 
     QMenu* helpMenu_ = nullptr;

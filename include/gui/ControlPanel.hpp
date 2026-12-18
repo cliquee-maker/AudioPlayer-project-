@@ -43,6 +43,9 @@ private slots:
 
 private:
     void refreshRepeatButton();
+    void refreshIcons();
+    void refreshVolumeIcon();
+    void refreshPlayButton(bool playing);
     void refreshTimeLabel(qint64 shownMs);
 
     AudioEngine& engine_;
@@ -58,6 +61,8 @@ private:
     QSlider* seekSlider_;
     VolumeDial* volumeDial_;
     QSlider* volumeSlider_;
+    QLabel* volumeIcon_;
+    QWidget* volumeSliderRow_;
     QLabel* volumeLabel_;
     QLabel* timeLabel_;
     bool muted_ = false;

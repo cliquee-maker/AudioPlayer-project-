@@ -7,6 +7,7 @@
 #include "gui/ControlPanel.hpp"
 #include "gui/DiscoveryFormatter.hpp"
 #include "gui/FullscreenWindow.hpp"
+#include "gui/GradientDialog.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
 #include "gui/MiniPlayerWindow.hpp"
@@ -346,25 +347,53 @@ void MainWindow::setupMenus() {
     themeAdaptiveAction_ = themeMenu_->addAction(QString());
     themeAdaptiveAction_->setObjectName(QStringLiteral("themeAdaptiveAction"));
     themeAdaptiveAction_->setCheckable(true);
+    themeMenu_->addSeparator();
+    themeCustomAction_ = themeMenu_->addAction(QString());
+    themeCustomAction_->setObjectName(QStringLiteral("themeCustomAction"));
+    themeCustomAction_->setCheckable(true);
     themeGroup->addAction(themeSystemAction_);
     themeGroup->addAction(themeDarkAction_);
     themeGroup->addAction(themeLightAction_);
     themeGroup->addAction(themeAdaptiveAction_);
+    themeGroup->addAction(themeCustomAction_);
+
+    ThemeManager::setCustomGradient(
+        QColor(settings
+                   .value(QStringLiteral("personalization/gradientStart"),
+                          ThemeManager::defaultCustomGradientStart().name())
+                   .toString()),
+        QColor(settings
+                   .value(QStringLiteral("personalization/gradientEnd"),
+                          ThemeManager::defaultCustomGradientEnd().name())
+                   .toString()));
 
     const QString theme = ThemeManager::normalize(
         settings.value(QStringLiteral("personalization/theme"), QStringLiteral("system"))
             .toString());
-    if (theme == QStringLiteral("dark")) {
-        themeDarkAction_->setChecked(true);
-    } else if (theme == QStringLiteral("light")) {
-        themeLightAction_->setChecked(true);
-    } else if (theme == QStringLiteral("adaptive")) {
-        themeAdaptiveAction_->setChecked(true);
-    } else {
-        themeSystemAction_->setChecked(true);
-    }
+    selectThemeAction(theme);
     ThemeManager::apply(theme);
     connect(themeGroup, &QActionGroup::triggered, this, [this](QAction* action) {
+        if (action == themeCustomAction_) {
+            GradientDialog dialog(ThemeManager::customGradientStart(),
+                                  ThemeManager::customGradientEnd(), this);
+            if (dialog.exec() != QDialog::Accepted) {
+                selectThemeAction(ThemeManager::currentTheme());
+                return;
+            }
+            const QColor start = dialog.gradientStart();
+            const QColor end = dialog.gradientEnd();
+            QSettings settings;
+            settings.setValue(QStringLiteral("personalization/theme"),
+                              QStringLiteral("custom"));
+            settings.setValue(QStringLiteral("personalization/gradientStart"),
+                              start.name(QColor::HexRgb));
+            settings.setValue(QStringLiteral("personalization/gradientEnd"),
+                              end.name(QColor::HexRgb));
+            ThemeManager::setCustomGradient(start, end);
+            ThemeManager::apply(QStringLiteral("custom"));
+            syncAdaptiveThemeState();
+            return;
+        }
         QString chosen = QStringLiteral("system");
         if (action == themeDarkAction_) {
             chosen = QStringLiteral("dark");
@@ -521,6 +550,18 @@ void MainWindow::setupConnections() {
         if (sourceRow < 0 || sourceRow >= static_cast<int>(tracks.size())) return;
         appendTrackToQueue(tracks[static_cast<std::size_t>(sourceRow)]);
     });
+    connect(libraryPanel_, &LibraryPanel::albumPlaylistRequested, this,
+            &MainWindow::addLibraryTracksToPlaylist);
+    connect(libraryPanel_, &LibraryPanel::albumQueued, this,
+            [this](const QList<int>& sourceRows) {
+                const auto& tracks = library_.tracks();
+                for (int sourceRow : sourceRows) {
+                    if (sourceRow < 0 || sourceRow >= static_cast<int>(tracks.size())) {
+                        continue;
+                    }
+                    appendTrackToQueue(tracks[static_cast<std::size_t>(sourceRow)]);
+                }
+            });
 
     const auto queuePlaylistTrack = [this](const QString& name, int trackIndex) {
         const PlaylistStore::Entry* entry = store_.find(name);
@@ -545,6 +586,24 @@ void MainWindow::setupConnections() {
         playlist_.replaceTracks(tracks);
         engine_.play();
     });
+    connect(libraryPanel_, &LibraryPanel::albumActivated, this,
+            [this](const QList<int>& sourceRows) {
+                const auto& allTracks = library_.tracks();
+                std::vector<Track> albumTracks;
+                albumTracks.reserve(static_cast<std::size_t>(sourceRows.size()));
+                for (int sourceRow : sourceRows) {
+                    if (sourceRow < 0 ||
+                        sourceRow >= static_cast<int>(allTracks.size())) {
+                        continue;
+                    }
+                    albumTracks.push_back(
+                        allTracks[static_cast<std::size_t>(sourceRow)]);
+                }
+                if (albumTracks.empty()) return;
+                engine_.stop();
+                playlist_.replaceTracks(albumTracks);
+                engine_.play();
+            });
 
 #ifdef AUDIOPLAYER_HAS_MPRIS
     auto* mpris = new MprisController(engine_, playlist_, this);
@@ -622,6 +681,7 @@ void MainWindow::retranslateUi() {
     themeDarkAction_->setText(tr("Тёмная"));
     themeLightAction_->setText(tr("Светлая"));
     themeAdaptiveAction_->setText(tr("Адаптивная"));
+    themeCustomAction_->setText(tr("Свой градиент…"));
     languageMenu_->setTitle(tr("Язык"));
 
     helpMenu_->setTitle(tr("Справка"));
@@ -686,8 +746,7 @@ void MainWindow::openAudioFileDialog() {
             }
         }
         if (!found) {
-            track.path = path;
-            track.title = QFileInfo(file).completeBaseName();
+            track = MusicLibrary::readTrackMetadata(path);
         }
         playlist_.add(track);
         index = playlist_.size() - 1;
@@ -717,8 +776,18 @@ void MainWindow::appendTrackToQueue(const Track& track) {
 }
 
 void MainWindow::addLibraryTrackToPlaylist(int sourceRow) {
+    addLibraryTracksToPlaylist(QList<int>{sourceRow});
+}
+
+void MainWindow::addLibraryTracksToPlaylist(const QList<int>& sourceRows) {
     const auto& tracks = library_.tracks();
-    if (sourceRow < 0 || sourceRow >= static_cast<int>(tracks.size())) return;
+    QList<int> validRows;
+    for (int sourceRow : sourceRows) {
+        if (sourceRow >= 0 && sourceRow < static_cast<int>(tracks.size())) {
+            validRows.append(sourceRow);
+        }
+    }
+    if (validRows.isEmpty()) return;
 
     QStringList names;
     for (const PlaylistStore::Entry& entry : store_.playlists()) {
@@ -733,7 +802,9 @@ void MainWindow::addLibraryTrackToPlaylist(int sourceRow) {
     const QString name = QInputDialog::getItem(this, tr("Добавить в плейлист"),
                                                tr("Плейлист:"), names, 0, false, &ok);
     if (!ok) return;
-    store_.addTrack(name, tracks[static_cast<std::size_t>(sourceRow)]);
+    for (int sourceRow : validRows) {
+        store_.addTrack(name, tracks[static_cast<std::size_t>(sourceRow)]);
+    }
 }
 
 void MainWindow::applyDetailsExpanded(bool expanded) {
@@ -819,6 +890,21 @@ void MainWindow::setFullscreenMode(bool enabled) {
     show();
     raise();
     activateWindow();
+}
+
+void MainWindow::selectThemeAction(const QString& theme) {
+    const QString normalized = ThemeManager::normalize(theme);
+    if (normalized == QStringLiteral("dark")) {
+        themeDarkAction_->setChecked(true);
+    } else if (normalized == QStringLiteral("light")) {
+        themeLightAction_->setChecked(true);
+    } else if (normalized == QStringLiteral("adaptive")) {
+        themeAdaptiveAction_->setChecked(true);
+    } else if (normalized == QStringLiteral("custom")) {
+        themeCustomAction_->setChecked(true);
+    } else {
+        themeSystemAction_->setChecked(true);
+    }
 }
 
 void MainWindow::syncAdaptiveThemeState() {

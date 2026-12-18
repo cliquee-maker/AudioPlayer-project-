@@ -9,6 +9,7 @@
 #include "gui/AppTranslator.hpp"
 #include "gui/ControlPanel.hpp"
 #include "gui/FullscreenWindow.hpp"
+#include "gui/GradientDialog.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
 #include "gui/MainWindow.hpp"
@@ -17,7 +18,9 @@
 #include "gui/QueuePanel.hpp"
 #include "gui/RecommendationsPanel.hpp"
 #include "gui/ThemeManager.hpp"
+#include "gui/TransportIcons.hpp"
 #include "gui/Visualizer.hpp"
+#include "gui/VolumeDial.hpp"
 #include "library/MusicLibrary.hpp"
 #include "library/Playlist.hpp"
 #include "library/PlaylistStore.hpp"
@@ -29,11 +32,13 @@
 #include <QAction>
 #include <QApplication>
 #include <QBuffer>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDataStream>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QIcon>
 #include <QImage>
 #include <QLabel>
@@ -44,6 +49,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QSlider>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTableView>
 #include <QTemporaryDir>
@@ -52,6 +59,8 @@
 #include <QToolButton>
 #include <QtTest>
 
+#include <attachedpictureframe.h>
+#include <id3v2tag.h>
 #include <tag.h>
 #include <wavfile.h>
 
@@ -176,7 +185,8 @@ public:
 };
 
 bool writeTaggedWav(const QString& filePath, const char* title,
-                    const char* artist, const char* album) {
+                    const char* artist, const char* album,
+                    unsigned int trackNumber = 0) {
     QFile file(filePath);
     if (!file.open(QIODevice::WriteOnly)) return false;
     const quint32 dataSize = 1600;
@@ -197,6 +207,7 @@ bool writeTaggedWav(const QString& filePath, const char* title,
     wav.tag()->setTitle(title);
     wav.tag()->setArtist(artist);
     wav.tag()->setAlbum(album);
+    if (trackNumber > 0) wav.tag()->setTrack(trackNumber);
     return wav.save();
 }
 
@@ -209,11 +220,16 @@ private slots:
     void queueShowsAndEditsPlaylist();
     void autoAdvanceStopsAtEnd();
     void singleTrackDoesNotWrap();
+    void transportButtonsAndClickableSeek();
     void playlistsPanelPlaysSelected();
     void recommendationCardsShowRealCounts();
     void recommendationTrackActivationPlaysFromSelected();
     void libraryContextMenuActions();
+    void catalogSwitchesBetweenTracksAndAlbumsView();
+    void albumActivationReplacesQueueWithAlbumTracks();
     void playlistPanelAddsFilesAndQueuesTrack();
+    void playlistPanelDeletesTracksAndPlaylists();
+    void playlistPanelShowsAndHydratesAlbumCovers();
     void mainWindowDoesNotRestoreLibraryAsQueue();
     void playingPlaylistReplacesPreviousQueue();
     void activatingCatalogTrackBuildsAndShufflesQueue();
@@ -227,6 +243,7 @@ private slots:
     void languageSwitchTranslatesUiAndPersists();
     void themeSwitchAppliesStylesheetAndPersists();
     void adaptiveThemePersistsAndRendersVibrantBackdrop();
+    void customGradientThemeAndDialog();
     void miniModeTogglesAndRestoresMainWindow();
     void fullscreenModeAdaptiveBackdropLyricsAndToggle();
     void shortcutsWorkAndIgnoreSearchInput();
@@ -327,6 +344,104 @@ void GuiTest::singleTrackDoesNotWrap() {
 
     QCOMPARE(playlist.currentIndex(), 0);
     QVERIFY(!engine.isPlaying());
+}
+
+void GuiTest::transportButtonsAndClickableSeek() {
+    AudioEngine engine;
+    Playlist playlist;
+    ControlPanel panel(engine, playlist);
+    panel.resize(900, 200);
+    panel.show();
+    QTest::qWait(20);
+
+    QToolButton* prev = childButton(panel, "prevButton");
+    QToolButton* play = childButton(panel, "playButton");
+    QToolButton* stop = childButton(panel, "stopButton");
+    QToolButton* next = childButton(panel, "nextButton");
+    QToolButton* repeat = childButton(panel, "repeatButton");
+    QToolButton* shuffle = childButton(panel, "shuffleButton");
+    QToolButton* effect = childButton(panel, "effectButton");
+    QVERIFY(prev != nullptr);
+    QVERIFY(play != nullptr);
+    QVERIFY(stop != nullptr);
+    QVERIFY(next != nullptr);
+    QVERIFY(repeat != nullptr);
+    QVERIFY(shuffle != nullptr);
+    QVERIFY(effect != nullptr);
+
+    // Кнопки теперь рисуются иконками, а не Unicode-символами.
+    for (QToolButton* button : {prev, play, stop, next, repeat, shuffle, effect}) {
+        QVERIFY(!button->icon().isNull());
+        QVERIFY(button->text().isEmpty());
+    }
+    // Центральная play/pause заметно крупнее соседних кнопок.
+    QVERIFY(play->width() >= 48);
+    QVERIFY(play->height() >= 48);
+    QVERIFY(play->width() > prev->width());
+    // Repeat и Shuffle под Next/Previous, а ручка громкости крупнее прежнего.
+    QVERIFY(shuffle->y() > prev->y());
+    QVERIFY(repeat->y() > next->y());
+    QVERIFY(qAbs(shuffle->y() - stop->y()) <= 4);
+    QVERIFY(qAbs(repeat->y() - effect->y()) <= 4);
+    auto* dial = panel.findChild<VolumeDial*>();
+    QVERIFY(dial != nullptr);
+    QVERIFY(dial->sizeHint().width() >= 112);
+    QVERIFY(dial->sizeHint().height() >= 112);
+
+    QSlider* seek = panel.findChild<QSlider*>(QStringLiteral("seekSlider"));
+    QVERIFY(seek != nullptr);
+    seek->setRange(0, 100000);
+    seek->setValue(0);
+
+    QSignalSpy seekSpy(&engine, &AudioEngine::seeked);
+    const int seekY = seek->height() / 2;
+    QTest::mouseClick(seek, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(seek->width() * 3 / 4, seekY));
+    QVERIFY(seek->value() > 60000);
+    QVERIFY(seek->value() < 95000);
+    QCOMPARE(seekSpy.count(), 1);
+
+    // Повторный клик переносит ползунок в новую точку, включая левую часть.
+    QTest::mouseClick(seek, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(seek->width() / 4, seekY));
+    QVERIFY(seek->value() > 5000);
+    QVERIFY(seek->value() < 45000);
+    QCOMPARE(seekSpy.count(), 2);
+
+    QSlider* volume = panel.findChild<QSlider*>(QStringLiteral("volumeSlider"));
+    QVERIFY(volume != nullptr);
+    QLabel* volumeIcon = panel.findChild<QLabel*>(QStringLiteral("volumeIcon"));
+    QVERIFY(volumeIcon != nullptr);
+    QVERIFY(!volumeIcon->pixmap().isNull());
+    QVERIFY(volumeIcon->isVisible());
+    QTest::mouseClick(volume, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(volume->width() / 4, volume->height() / 2));
+    QVERIFY(volume->value() > 5);
+    QVERIFY(volume->value() < 50);
+    QCOMPARE(qRound(engine.volume()), volume->value());
+    // Иконка колонки скрывается вместе с ползунком при включении ручки.
+    panel.setVolumeControlStyle(true);
+    QApplication::processEvents();
+    QVERIFY(!volumeIcon->isVisible());
+    QVERIFY(dial->width() >= 112);
+    QVERIFY(dial->height() >= 112);
+    panel.setVolumeControlStyle(false);
+    QVERIFY(volumeIcon->isVisible());
+
+    // С активной QSS-темой геометрия дорожки считается через style sheet —
+    // клик по-прежнему должен попадать в нужную позицию.
+    ThemeManager::apply(QStringLiteral("dark"));
+    QApplication::processEvents();
+    seek->setValue(0);
+    seekSpy.clear();
+    QTest::mouseClick(seek, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(seek->width() * 3 / 4, seek->height() / 2));
+    QVERIFY(seek->value() > 60000);
+    QVERIFY(seek->value() < 95000);
+    QCOMPARE(seekSpy.count(), 1);
+    QVERIFY(!play->icon().isNull());
+    ThemeManager::apply(QStringLiteral("system"));
+    QApplication::processEvents();
 }
 
 void GuiTest::playlistsPanelPlaysSelected() {
@@ -541,6 +656,260 @@ void GuiTest::libraryContextMenuActions() {
     QCOMPARE(toPlaylist.at(0).at(0).toInt(), 0);
 }
 
+void GuiTest::catalogSwitchesBetweenTracksAndAlbumsView() {
+    QSettings().remove(QStringLiteral("library/viewMode"));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString musicDir = dir.filePath(QStringLiteral("music"));
+    QVERIFY(QDir().mkpath(musicDir));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/nee_nah.wav"),
+                           "nee-nah", "21 Savage, Travis Scott, Metro Boomin",
+                           "american dream", 3));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/redrum.wav"),
+                           "redrum", "21 Savage", "american dream", 1));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/bonnet.wav"),
+                           "should've wore a bonnet", "21 Savage, Brent Faiyaz",
+                           "american dream", 2));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/bastard.wav"),
+                           "Bastard", "Tyler, The Creator", "Bastard", 1));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/solo_a.wav"),
+                           "Solo A", "Artist One", "", 0));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/solo_b.wav"),
+                           "Solo B", "Artist Two", "", 0));
+
+    MusicLibrary library;
+    library.scan(pathFromDb(musicDir));
+    QCOMPARE(static_cast<int>(library.tracks().size()), 6);
+
+    LibraryPanel panel(library);
+    panel.resize(900, 600);
+    panel.show();
+    QTest::qWait(20);
+
+    auto* modeCombo =
+        panel.findChild<QComboBox*>(QStringLiteral("catalogViewModeCombo"));
+    auto* stack =
+        panel.findChild<QStackedWidget*>(QStringLiteral("libraryViewStack"));
+    auto* tracksView = panel.findChild<QTableView*>();
+    auto* albumsView =
+        panel.findChild<QListWidget*>(QStringLiteral("libraryAlbumsView"));
+    auto* albumPage = panel.findChild<QWidget*>(QStringLiteral("libraryAlbumPage"));
+    auto* albumTitle =
+        panel.findChild<QLabel*>(QStringLiteral("libraryAlbumTitle"));
+    auto* albumMeta = panel.findChild<QLabel*>(QStringLiteral("libraryAlbumMeta"));
+    auto* playAlbum =
+        panel.findChild<QPushButton*>(QStringLiteral("playAlbumButton"));
+    auto* backToAlbums =
+        panel.findChild<QPushButton*>(QStringLiteral("albumBackToAlbumsButton"));
+    auto* albumTracksView =
+        panel.findChild<QTableView*>(QStringLiteral("libraryAlbumTracksView"));
+    QVERIFY(modeCombo != nullptr);
+    QVERIFY(stack != nullptr);
+    QVERIFY(tracksView != nullptr);
+    QVERIFY(albumsView != nullptr);
+    QVERIFY(albumPage != nullptr);
+    QVERIFY(albumTitle != nullptr);
+    QVERIFY(albumMeta != nullptr);
+    QVERIFY(playAlbum != nullptr);
+    QVERIFY(backToAlbums != nullptr);
+    QVERIFY(albumTracksView != nullptr);
+    QCOMPARE(modeCombo->count(), 2);
+    QCOMPARE(modeCombo->currentIndex(), 0);
+    QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(tracksView));
+    QCOMPARE(tracksView->model()->rowCount(), 6);
+
+    // Альбомы с разными фитами и треки без альбома не дробятся на дубликаты.
+    QCOMPARE(albumsView->count(), 3);
+    QVERIFY(albumsView->iconSize().width() >= 128);
+    QVERIFY(albumsView->item(2)->text().contains(QStringLiteral("Без альбома")));
+    QListWidgetItem* dreamAlbum = nullptr;
+    QListWidgetItem* bastardAlbum = nullptr;
+    QListWidgetItem* unknownAlbum = nullptr;
+    for (int i = 0; i < albumsView->count(); ++i) {
+        QListWidgetItem* item = albumsView->item(i);
+        if (item->text().contains(QStringLiteral("american dream"))) dreamAlbum = item;
+        if (item->text().contains(QStringLiteral("Bastard"))) bastardAlbum = item;
+        if (item->text().contains(QStringLiteral("Без альбома"))) unknownAlbum = item;
+    }
+    QVERIFY(dreamAlbum != nullptr);
+    QVERIFY(bastardAlbum != nullptr);
+    QVERIFY(unknownAlbum != nullptr);
+    QVERIFY(dreamAlbum->text().contains(QStringLiteral("21 Savage")));
+    QVERIFY(dreamAlbum->text().contains(QStringLiteral("Треков: 3")));
+    QVERIFY(bastardAlbum->text().contains(QStringLiteral("Tyler, The Creator")));
+    QVERIFY(bastardAlbum->text().contains(QStringLiteral("Треков: 1")));
+    QVERIFY(unknownAlbum->text().contains(QStringLiteral("Разные исполнители")));
+    QVERIFY(unknownAlbum->text().contains(QStringLiteral("Треков: 2")));
+    QVERIFY(!dreamAlbum->icon().isNull());
+
+    modeCombo->setCurrentIndex(1);
+    QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(albumsView));
+    QCOMPARE(QSettings().value(QStringLiteral("library/viewMode")).toString(),
+             QStringLiteral("albums"));
+
+    auto* search = panel.findChild<QLineEdit*>();
+    QVERIFY(search != nullptr);
+    search->setText(QStringLiteral("Travis Scott"));
+    QVERIFY(!dreamAlbum->isHidden());
+    QVERIFY(bastardAlbum->isHidden());
+    QVERIFY(unknownAlbum->isHidden());
+    search->clear();
+    QVERIFY(!dreamAlbum->isHidden());
+    QVERIFY(!bastardAlbum->isHidden());
+    QVERIFY(!unknownAlbum->isHidden());
+
+    // Клик по альбому открывает страницу со списком треков, не запуская воспроизведение.
+    QSignalSpy activated(&panel, &LibraryPanel::albumActivated);
+    emit albumsView->itemClicked(dreamAlbum);
+    QCOMPARE(activated.count(), 0);
+    QCOMPARE(stack->currentWidget(), albumPage);
+    QCOMPARE(albumTitle->text(), QStringLiteral("american dream"));
+    QCOMPARE(albumMeta->text(), QStringLiteral("21 Savage • Треков: 3"));
+    QCOMPARE(albumTracksView->model()->rowCount(), 3);
+    QCOMPARE(albumTracksView->model()->index(0, 1).data(Qt::DisplayRole).toString(),
+             QStringLiteral("redrum"));
+    QCOMPARE(albumTracksView->model()->index(1, 1).data(Qt::DisplayRole).toString(),
+             QStringLiteral("should've wore a bonnet"));
+    QCOMPARE(albumTracksView->model()->index(2, 1).data(Qt::DisplayRole).toString(),
+             QStringLiteral("nee-nah"));
+
+    playAlbum->click();
+    QCOMPARE(activated.count(), 1);
+    const QList<int> rows = activated.at(0).at(0).value<QList<int>>();
+    QCOMPARE(rows.size(), 3);
+    for (int row : rows) {
+        QVERIFY(row >= 0 && row < static_cast<int>(library.tracks().size()));
+        QCOMPARE(library.tracks()[static_cast<std::size_t>(row)].album,
+                 QStringLiteral("american dream"));
+    }
+
+    const QPoint trackPos =
+        albumTracksView->visualRect(albumTracksView->model()->index(1, 1)).center();
+    QSignalSpy trackQueued(&panel, &LibraryPanel::trackQueued);
+    QVERIFY(chooseMenuItem(albumTracksView->viewport(), trackPos,
+                           QStringLiteral("Добавить в очередь")));
+    QCOMPARE(trackQueued.count(), 1);
+    QCOMPARE(trackQueued.at(0).at(0).toInt(), rows.at(1));
+
+    QSignalSpy trackToPlaylist(&panel, &LibraryPanel::trackPlaylistRequested);
+    QVERIFY(chooseMenuItem(albumTracksView->viewport(), trackPos,
+                           QStringLiteral("Добавить в плейлист…")));
+    QCOMPARE(trackToPlaylist.count(), 1);
+    QCOMPARE(trackToPlaylist.at(0).at(0).toInt(), rows.at(1));
+
+    backToAlbums->click();
+    QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(albumsView));
+
+    // Активация клавиатурой также открывает страницу альбома, а не запускает сразу.
+    emit albumsView->itemActivated(bastardAlbum);
+    QCOMPARE(activated.count(), 1);
+    QCOMPARE(stack->currentWidget(), albumPage);
+    QCOMPARE(albumTitle->text(), QStringLiteral("Bastard"));
+
+    AppTranslator::apply(QStringLiteral("en"));
+    QApplication::processEvents();
+    QCOMPARE(backToAlbums->text(), QStringLiteral("Back to albums"));
+    bool foundEnglishUnknown = false;
+    for (int i = 0; i < albumsView->count(); ++i) {
+        const QString text = albumsView->item(i)->text();
+        if (text.contains(QStringLiteral("Unknown album")) &&
+            text.contains(QStringLiteral("Various artists"))) {
+            foundEnglishUnknown = true;
+        }
+    }
+    QVERIFY(foundEnglishUnknown);
+    AppTranslator::apply(QStringLiteral("ru"));
+    QApplication::processEvents();
+
+    backToAlbums->click();
+    QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(albumsView));
+
+    modeCombo->setCurrentIndex(0);
+    QCOMPARE(stack->currentWidget(), static_cast<QWidget*>(tracksView));
+    QSettings().remove(QStringLiteral("library/viewMode"));
+}
+
+void GuiTest::albumActivationReplacesQueueWithAlbumTracks() {
+    QSettings().remove(QStringLiteral("library/viewMode"));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString musicDir = dir.filePath(QStringLiteral("music"));
+    QVERIFY(QDir().mkpath(musicDir));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/strangers.wav"),
+                           "Strangers", "Portishead", "Dummy", 3));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/mysterons.wav"),
+                           "Mysterons", "Portishead", "Dummy", 1));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/sour_times.wav"),
+                           "Sour Times", "Portishead, Guest", "Dummy", 2));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/teardrop.wav"),
+                           "Teardrop", "Massive Attack", "Mezzanine", 1));
+
+    MusicLibrary library;
+    library.scan(pathFromDb(musicDir));
+    QCOMPARE(static_cast<int>(library.tracks().size()), 4);
+
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats;
+    MainWindow window(engine, library, queue, store, stats);
+    window.resize(900, 600);
+    window.show();
+    QTest::qWait(20);
+
+    auto* panel = window.findChild<LibraryPanel*>();
+    QVERIFY(panel != nullptr);
+    auto* modeCombo =
+        panel->findChild<QComboBox*>(QStringLiteral("catalogViewModeCombo"));
+    auto* albumsView =
+        panel->findChild<QListWidget*>(QStringLiteral("libraryAlbumsView"));
+    auto* albumTracksView =
+        panel->findChild<QTableView*>(QStringLiteral("libraryAlbumTracksView"));
+    auto* playAlbum =
+        panel->findChild<QPushButton*>(QStringLiteral("playAlbumButton"));
+    QVERIFY(modeCombo != nullptr);
+    QVERIFY(albumsView != nullptr);
+    QVERIFY(albumTracksView != nullptr);
+    QVERIFY(playAlbum != nullptr);
+
+    modeCombo->setCurrentIndex(1);
+    QListWidgetItem* dummyAlbum = nullptr;
+    for (int i = 0; i < albumsView->count(); ++i) {
+        if (albumsView->item(i)->text().contains(QStringLiteral("Dummy"))) {
+            dummyAlbum = albumsView->item(i);
+            break;
+        }
+    }
+    QVERIFY(dummyAlbum != nullptr);
+    emit albumsView->itemClicked(dummyAlbum);
+
+    // Открытие альбома показывает все треки и не трогает очередь.
+    QCOMPARE(queue.size(), 0);
+    QCOMPARE(albumTracksView->model()->rowCount(), 3);
+    QCOMPARE(albumTracksView->model()->index(0, 1).data(Qt::DisplayRole).toString(),
+             QStringLiteral("Mysterons"));
+    QCOMPARE(albumTracksView->model()->index(1, 1).data(Qt::DisplayRole).toString(),
+             QStringLiteral("Sour Times"));
+    QCOMPARE(albumTracksView->model()->index(2, 1).data(Qt::DisplayRole).toString(),
+             QStringLiteral("Strangers"));
+
+    // Выбор второго трека ставит в очередь с него и до конца альбома.
+    QVERIFY(activateCatalogRow(albumTracksView, QStringLiteral("Sour Times")));
+    QCOMPARE(queue.size(), 2);
+    QCOMPARE(queue.currentIndex(), 0);
+    QCOMPARE(queue.at(0).title, QStringLiteral("Sour Times"));
+    QCOMPARE(queue.at(1).title, QStringLiteral("Strangers"));
+
+    // Кнопка «Играть» запускает весь альбом с первого трека.
+    playAlbum->click();
+    QCOMPARE(queue.size(), 3);
+    QCOMPARE(queue.currentIndex(), 0);
+    QCOMPARE(queue.at(0).title, QStringLiteral("Mysterons"));
+    QCOMPARE(queue.at(1).title, QStringLiteral("Sour Times"));
+    QCOMPARE(queue.at(2).title, QStringLiteral("Strangers"));
+    QSettings().remove(QStringLiteral("library/viewMode"));
+}
+
 void GuiTest::playlistPanelAddsFilesAndQueuesTrack() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -591,6 +960,52 @@ void GuiTest::playlistPanelAddsFilesAndQueuesTrack() {
     QCOMPARE(queued.count(), 1);
     QCOMPARE(queued.at(0).at(0).toString(), QStringLiteral("Вечер"));
     QCOMPARE(queued.at(0).at(1).toInt(), 1);
+}
+
+void GuiTest::playlistPanelDeletesTracksAndPlaylists() {
+    PlaylistStore store;
+    QVERIFY(store.create(QStringLiteral("Вечер")));
+    QVERIFY(store.addTrack(QStringLiteral("Вечер"), makeTrack(QStringLiteral("a"))));
+    QVERIFY(store.addTrack(QStringLiteral("Вечер"), makeTrack(QStringLiteral("b"))));
+    QVERIFY(store.create(QStringLiteral("Утро")));
+    QVERIFY(store.addTrack(QStringLiteral("Утро"), makeTrack(QStringLiteral("c"))));
+
+    PlaylistsPanel panel(store);
+    QListWidget* playlists = childList(panel, "playlistsList");
+    QListWidget* tracks = childList(panel, "playlistTracksList");
+    auto* deletePlaylist =
+        panel.findChild<QPushButton*>(QStringLiteral("deletePlaylistButton"));
+    auto* deleteTrack =
+        panel.findChild<QPushButton*>(QStringLiteral("deleteTrackButton"));
+    QVERIFY(playlists != nullptr);
+    QVERIFY(tracks != nullptr);
+    QVERIFY(deletePlaylist != nullptr);
+    QVERIFY(deleteTrack != nullptr);
+
+    QCOMPARE(playlists->count(), 2);
+    QCOMPARE(tracks->count(), 2);
+    QVERIFY(deletePlaylist->isEnabled());
+    QVERIFY(!deleteTrack->isEnabled());  // трек ещё не выбран
+
+    tracks->setCurrentRow(1);
+    QVERIFY(deleteTrack->isEnabled());
+    deleteTrack->click();
+    const PlaylistStore::Entry* evening = store.find(QStringLiteral("Вечер"));
+    QVERIFY(evening != nullptr);
+    QCOMPARE(evening->playlist->size(), 1);
+    QCOMPARE(evening->playlist->at(0).title, QStringLiteral("a"));
+    QCOMPARE(tracks->count(), 1);
+    QVERIFY(playlists->item(0)->text().contains(QStringLiteral("Треков: 1")));
+    QVERIFY(!deleteTrack->isEnabled());
+
+    playlists->setCurrentRow(1);
+    QCOMPARE(tracks->count(), 1);
+    deletePlaylist->click();
+    QVERIFY(store.find(QStringLiteral("Утро")) == nullptr);
+    QCOMPARE(playlists->count(), 1);
+    QCOMPARE(playlists->currentRow(), 0);
+    QCOMPARE(tracks->count(), 1);
+    QVERIFY(tracks->item(0)->text().contains(QStringLiteral("a")));
 }
 
 void GuiTest::mainWindowDoesNotRestoreLibraryAsQueue() {
@@ -1283,6 +1698,120 @@ void GuiTest::adaptiveThemePersistsAndRendersVibrantBackdrop() {
     QSettings().clear();
 }
 
+void GuiTest::customGradientThemeAndDialog() {
+    QSettings().clear();
+    ThemeManager::apply(QStringLiteral("system"));
+    ThemeManager::setCustomGradient(ThemeManager::defaultCustomGradientStart(),
+                                    ThemeManager::defaultCustomGradientEnd());
+
+    // Тёмный пользовательский градиент использует тёмную базовую палитру.
+    ThemeManager::setCustomGradient(QColor(QStringLiteral("#112233")),
+                                    QColor(QStringLiteral("#445566")));
+    QCOMPARE(ThemeManager::customGradientStart(), QColor(QStringLiteral("#112233")));
+    QCOMPARE(ThemeManager::customGradientEnd(), QColor(QStringLiteral("#445566")));
+    ThemeManager::apply(QStringLiteral("custom"));
+    QCOMPARE(ThemeManager::currentTheme(), QStringLiteral("custom"));
+    QString customCss = qApp->styleSheet();
+    QVERIFY(customCss.contains(QStringLiteral("#112233")));
+    QVERIFY(customCss.contains(QStringLiteral("#445566")));
+    QVERIFY(qApp->palette().color(QPalette::AlternateBase).lightness() < 60);
+    QCOMPARE(transportPlayIconColor(qApp->palette()),
+             QColor(QStringLiteral("#0f172a")));
+
+    // Светлый градиент переключает базовую палитру на светлую.
+    ThemeManager::setCustomGradient(QColor(QStringLiteral("#f0e0d0")),
+                                    QColor(QStringLiteral("#d0e0f0")));
+    ThemeManager::apply(QStringLiteral("custom"));
+    customCss = qApp->styleSheet();
+    QVERIFY(customCss.contains(QStringLiteral("#f0e0d0")));
+    QVERIFY(customCss.contains(QStringLiteral("#d0e0f0")));
+    QVERIFY(qApp->palette().color(QPalette::AlternateBase).lightness() > 200);
+    QCOMPARE(transportPlayIconColor(qApp->palette()),
+             QColor(QStringLiteral("#ffffff")));
+
+    // Диалог: пресеты, свой вариант и отображение цветов.
+    GradientDialog dialog(QColor(QStringLiteral("#112233")),
+                          QColor(QStringLiteral("#445566")));
+    QCOMPARE(dialog.gradientStart(), QColor(QStringLiteral("#112233")));
+    QCOMPARE(dialog.gradientEnd(), QColor(QStringLiteral("#445566")));
+    auto* combo = dialog.findChild<QComboBox*>(QStringLiteral("gradientPresetCombo"));
+    auto* startButton =
+        dialog.findChild<QPushButton*>(QStringLiteral("gradientStartButton"));
+    auto* endButton = dialog.findChild<QPushButton*>(QStringLiteral("gradientEndButton"));
+    QVERIFY(combo != nullptr);
+    QVERIFY(startButton != nullptr);
+    QVERIFY(endButton != nullptr);
+    QCOMPARE(combo->count(), 5);
+    QCOMPARE(combo->currentIndex(), 4);
+    QCOMPARE(combo->itemText(0), QStringLiteral("Ночь"));
+    QCOMPARE(combo->itemText(1), QStringLiteral("Закат"));
+    QCOMPARE(combo->itemText(4), QStringLiteral("Свой вариант"));
+    QCOMPARE(startButton->text(), QStringLiteral("#112233"));
+
+    combo->setCurrentIndex(1);
+    QCOMPARE(dialog.gradientStart(), QColor(QStringLiteral("#22103a")));
+    QCOMPARE(dialog.gradientEnd(), QColor(QStringLiteral("#6b2d3c")));
+
+    dialog.setGradientColors(QColor(QStringLiteral("#abcdef")),
+                             QColor(QStringLiteral("#123456")));
+    QCOMPARE(dialog.gradientStart(), QColor(QStringLiteral("#abcdef")));
+    QCOMPARE(dialog.gradientEnd(), QColor(QStringLiteral("#123456")));
+    QCOMPARE(combo->currentIndex(), 4);
+    QCOMPARE(startButton->text(), QStringLiteral("#ABCDEF"));
+    QCOMPARE(endButton->text(), QStringLiteral("#123456"));
+
+    // MainWindow восстанавливает сохранённый пользовательский градиент.
+    QSettings settings;
+    settings.setValue(QStringLiteral("personalization/theme"), QStringLiteral("custom"));
+    settings.setValue(QStringLiteral("personalization/gradientStart"),
+                      QStringLiteral("#aa1122"));
+    settings.setValue(QStringLiteral("personalization/gradientEnd"),
+                      QStringLiteral("#334455"));
+    ThemeManager::apply(QStringLiteral("system"));
+
+    MusicLibrary library;
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats;
+    MainWindow window(engine, library, queue, store, stats);
+
+    auto* customAction = window.findChild<QAction*>(QStringLiteral("themeCustomAction"));
+    auto* darkAction = window.findChild<QAction*>(QStringLiteral("themeDarkAction"));
+    QVERIFY(customAction != nullptr);
+    QVERIFY(darkAction != nullptr);
+    QCOMPARE(customAction->text(), QStringLiteral("Свой градиент…"));
+    QVERIFY(customAction->isChecked());
+    QCOMPARE(ThemeManager::currentTheme(), QStringLiteral("custom"));
+    QCOMPARE(ThemeManager::customGradientStart(), QColor(QStringLiteral("#aa1122")));
+    QCOMPARE(ThemeManager::customGradientEnd(), QColor(QStringLiteral("#334455")));
+    QVERIFY(qApp->styleSheet().contains(QStringLiteral("#aa1122")));
+    QVERIFY(qApp->styleSheet().contains(QStringLiteral("#334455")));
+
+    // Отмена диалога возвращает ранее выбранную тему.
+    darkAction->trigger();
+    QVERIFY(darkAction->isChecked());
+    QCOMPARE(ThemeManager::currentTheme(), QStringLiteral("dark"));
+    QTimer::singleShot(0, &window, [] {
+        if (auto* modal = qobject_cast<GradientDialog*>(QApplication::activeModalWidget())) {
+            modal->reject();
+        }
+    });
+    customAction->trigger();
+    QVERIFY(darkAction->isChecked());
+    QVERIFY(!customAction->isChecked());
+    QCOMPARE(ThemeManager::currentTheme(), QStringLiteral("dark"));
+
+    AppTranslator::apply(QStringLiteral("en"));
+    QCOMPARE(customAction->text(), QStringLiteral("Custom gradient…"));
+    AppTranslator::apply(QStringLiteral("ru"));
+
+    QSettings().clear();
+    ThemeManager::apply(QStringLiteral("system"));
+    ThemeManager::setCustomGradient(ThemeManager::defaultCustomGradientStart(),
+                                    ThemeManager::defaultCustomGradientEnd());
+}
+
 void GuiTest::miniModeTogglesAndRestoresMainWindow() {
     QSettings().clear();
     MusicLibrary library;
@@ -1434,6 +1963,31 @@ void GuiTest::fullscreenModeAdaptiveBackdropLyricsAndToggle() {
     QVERIFY(!fs->grab().isNull());
     ThemeManager::apply(QStringLiteral("system"));
 
+    Track longTrack = makeTrackFromFile(file);
+    longTrack.title = QStringLiteral("Very Long Track Title That Wraps Across Two Lines Cleanly");
+    longTrack.artist = QStringLiteral("SuperLongUnbrokenArtistNameWithoutAnySpacesAtAllToTestWrappingAndElide");
+    queue.add(longTrack);
+    queue.setCurrentIndex(1);
+    QApplication::processEvents();
+
+    auto* fsTitle = fs->findChild<QLabel*>(QStringLiteral("fullscreenTitleLabel"));
+    auto* fsArtist = fs->findChild<QLabel*>(QStringLiteral("fullscreenArtistLabel"));
+    QVERIFY(fsTitle != nullptr);
+    QVERIFY(fsArtist != nullptr);
+    QVERIFY(fsTitle->width() >= 240);
+    QVERIFY(fsArtist->width() >= 240);
+    const QFontMetrics titleFm(fsTitle->font());
+    const QFontMetrics artistFm(fsArtist->font());
+    QVERIFY(fsTitle->text().contains(QLatin1Char('\n')));
+    QVERIFY(fsTitle->height() >= titleFm.height() * 2);
+    for (const QString& line : fsTitle->text().split(QLatin1Char('\n'))) {
+        QVERIFY(titleFm.horizontalAdvance(line) <= fsTitle->width() + 2);
+    }
+    QVERIFY(fsArtist->height() >= artistFm.height());
+    for (const QString& line : fsArtist->text().split(QLatin1Char('\n'))) {
+        QVERIFY(artistFm.horizontalAdvance(line) <= fsArtist->width() + 2);
+    }
+
     QTest::keyClick(fs, Qt::Key_Escape);
     QApplication::processEvents();
     QVERIFY(window.isVisible());
@@ -1502,6 +2056,72 @@ void GuiTest::shortcutsWorkAndIgnoreSearchInput() {
     QCOMPARE(searchEdit->text(), QStringLiteral("n m"));
     QCOMPARE(queue.currentIndex(), 1);
     QVERIFY(window.isVisible());
+}
+
+void GuiTest::playlistPanelShowsAndHydratesAlbumCovers() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString wavPath = dir.filePath(QStringLiteral("covered_track.wav"));
+    QVERIFY(writeTaggedWav(wavPath, "Covered Song", "Portishead", "Dummy", 1));
+
+    QByteArray pngBytes;
+    {
+        QImage img(16, 16, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        QBuffer buf(&pngBytes);
+        QVERIFY(buf.open(QIODevice::WriteOnly));
+        QVERIFY(img.save(&buf, "PNG"));
+    }
+    {
+        TagLib::RIFF::WAV::File wav(wavPath.toUtf8().constData());
+        QVERIFY(wav.isValid());
+        auto* id3 = wav.ID3v2Tag();
+        QVERIFY(id3 != nullptr);
+        auto* pic = new TagLib::ID3v2::AttachedPictureFrame;
+        pic->setMimeType("image/png");
+        pic->setType(TagLib::ID3v2::AttachedPictureFrame::FrontCover);
+        pic->setPicture(TagLib::ByteVector(pngBytes.constData(), pngBytes.size()));
+        id3->addFrame(pic);
+        QVERIFY(wav.save());
+    }
+
+    PlaylistStore store;
+    QVERIFY(store.create(QStringLiteral("Heart")));
+    PlaylistsPanel panel(store);
+    QListWidget* playlists = childList(panel, "playlistsList");
+    QListWidget* tracks = childList(panel, "playlistTracksList");
+    QVERIFY(playlists != nullptr);
+    QVERIFY(tracks != nullptr);
+    playlists->setCurrentRow(0);
+
+    panel.addFiles({wavPath});
+    const PlaylistStore::Entry* entry = store.find(QStringLiteral("Heart"));
+    QVERIFY(entry != nullptr);
+    QCOMPARE(entry->playlist->size(), 1);
+    QVERIFY(!entry->playlist->at(0).coverData.isEmpty());
+    QCOMPARE(entry->playlist->at(0).artist, QStringLiteral("Portishead"));
+    QVERIFY(!playlists->item(0)->icon().isNull());
+    QVERIFY(!tracks->item(0)->icon().isNull());
+
+    // Старый .plst без coverData и artist подтягивает теги/обложку при загрузке.
+    const QString plstPath = dir.filePath(QStringLiteral("legacy.plst"));
+    QFile legacyFile(plstPath);
+    QVERIFY(legacyFile.open(QIODevice::WriteOnly));
+    const QByteArray legacyJson =
+        QByteArrayLiteral("{\"playlists\":[{\"name\":\"Heart\",\"kind\":\"user\",\"tracks\":[{\"path\":\"") +
+        wavPath.toUtf8() +
+        QByteArrayLiteral("\",\"title\":\"covered_track\",\"artist\":\"\",\"album\":\"\",\"trackNumber\":0,\"durationMs\":0,\"coverData\":\"\"}]}]}");
+    QCOMPARE(legacyFile.write(legacyJson), legacyJson.size());
+    legacyFile.close();
+
+    PlaylistStore hydrated;
+    QVERIFY(hydrated.load(std::filesystem::u8path(plstPath.toStdString())));
+    const PlaylistStore::Entry* loaded = hydrated.find(QStringLiteral("Heart"));
+    QVERIFY(loaded != nullptr);
+    QCOMPARE(loaded->playlist->size(), 1);
+    QCOMPARE(loaded->playlist->at(0).title, QStringLiteral("Covered Song"));
+    QCOMPARE(loaded->playlist->at(0).artist, QStringLiteral("Portishead"));
+    QVERIFY(!loaded->playlist->at(0).coverData.isEmpty());
 }
 
 QTEST_MAIN(GuiTest)

@@ -18,6 +18,16 @@ QString& activeThemeStorage() {
     return active;
 }
 
+QColor& customGradientStartStorage() {
+    static QColor start(QStringLiteral("#0b101b"));
+    return start;
+}
+
+QColor& customGradientEndStorage() {
+    static QColor end(QStringLiteral("#0d1522"));
+    return end;
+}
+
 QString loadResourceText(const QString& path) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
@@ -117,7 +127,43 @@ QString ThemeManager::normalize(const QString& themeId) {
     if (themeId.compare(QStringLiteral("adaptive"), Qt::CaseInsensitive) == 0) {
         return QStringLiteral("adaptive");
     }
+    if (themeId.compare(QStringLiteral("custom"), Qt::CaseInsensitive) == 0) {
+        return QStringLiteral("custom");
+    }
     return QStringLiteral("system");
+}
+
+void ThemeManager::setCustomGradient(const QColor& start, const QColor& end) {
+    if (start.isValid()) customGradientStartStorage() = start;
+    if (end.isValid()) customGradientEndStorage() = end;
+}
+
+QColor ThemeManager::customGradientStart() {
+    return customGradientStartStorage();
+}
+
+QColor ThemeManager::customGradientEnd() {
+    return customGradientEndStorage();
+}
+
+QColor ThemeManager::defaultCustomGradientStart() {
+    return QColor(QStringLiteral("#0b101b"));
+}
+
+QColor ThemeManager::defaultCustomGradientEnd() {
+    return QColor(QStringLiteral("#0d1522"));
+}
+
+QString ThemeManager::gradientStyleSheet(const QColor& start, const QColor& end) {
+    return QStringLiteral(
+               "\nQMainWindow, QWidget#miniPlayerWindow, QDialog {\n"
+               "    background: qlineargradient(\n"
+               "        x1:0, y1:0, x2:1, y2:1,\n"
+               "        stop:0 %1,\n"
+               "        stop:1 %2\n"
+               "    );\n"
+               "}\n")
+        .arg(start.name(QColor::HexRgb), end.name(QColor::HexRgb));
 }
 
 void ThemeManager::apply(const QString& themeId) {
@@ -144,6 +190,15 @@ void ThemeManager::apply(const QString& themeId) {
     } else if (normalized == QStringLiteral("adaptive")) {
         app->setPalette(makeAdaptivePalette());
         app->setStyleSheet(loadResourceText(QStringLiteral(":/themes/adaptive.qss")));
+    } else if (normalized == QStringLiteral("custom")) {
+        const QColor start = customGradientStart();
+        const QColor end = customGradientEnd();
+        const bool lightBase = (start.lightness() + end.lightness()) / 2 > 140;
+        app->setPalette(lightBase ? makeLightPalette() : makeDarkPalette());
+        QString css = loadResourceText(lightBase ? QStringLiteral(":/themes/light.qss")
+                                                 : QStringLiteral(":/themes/dark.qss"));
+        css += gradientStyleSheet(start, end);
+        app->setStyleSheet(css);
     } else {
         app->setPalette(systemPalette);
         app->setStyleSheet(QString());
