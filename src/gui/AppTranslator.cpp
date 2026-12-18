@@ -159,6 +159,8 @@ const QHash<QByteArray, QString>& englishTable() {
         {"Все треки", QStringLiteral("All tracks")},
         {"Альбомы", QStringLiteral("Albums")},
         {"Без альбома", QStringLiteral("Unknown album")},
+        {"К альбомам", QStringLiteral("Back to albums")},
+        {"Разные исполнители", QStringLiteral("Various artists")},
         {"Вид каталога", QStringLiteral("Catalog view")},
 
         // --- ControlPanel, Visualizer, VolumeDial ---

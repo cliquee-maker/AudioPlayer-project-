@@ -1,5 +1,6 @@
 #include "gui/PlaylistsPanel.hpp"
 
+#include "library/MusicLibrary.hpp"
 #include "library/Playlist.hpp"
 #include "library/PlaylistStore.hpp"
 #include "library/Track.hpp"
@@ -11,24 +12,62 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPixmap>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QSize>
 #include <QStyle>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace {
 
 QString trackLabel(const Track& track) {
     QString title = track.title;
     if (title.isEmpty()) title = QString::fromStdString(track.path.filename().string());
+    if (track.artist.trimmed().isEmpty()) return title;
     return title + QStringLiteral(" — ") + track.artist;
+}
+
+QIcon makeCoverIcon(const QByteArray& coverData, int size) {
+    QPixmap cover;
+    if (!coverData.isEmpty() && cover.loadFromData(coverData)) {
+        cover = cover.scaled(size, size, Qt::KeepAspectRatioByExpanding,
+                             Qt::SmoothTransformation);
+        const int x = (cover.width() - size) / 2;
+        const int y = (cover.height() - size) / 2;
+        return QIcon(cover.copy(x, y, size, size));
+    }
+
+    QPixmap pixmap(size, size);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    QLinearGradient gradient(0, 0, size, size);
+    gradient.setColorAt(0.0, QColor(45, 75, 135));
+    gradient.setColorAt(1.0, QColor(35, 35, 75));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(gradient);
+    const int radius = std::max(4, size / 8);
+    painter.drawRoundedRect(0, 0, size, size, radius, radius);
+    const QPointF center(size / 2.0, size / 2.0);
+    painter.setBrush(QColor(18, 22, 34));
+    painter.drawEllipse(center, size * 0.33, size * 0.33);
+    painter.setBrush(QColor(79, 140, 255));
+    painter.drawEllipse(center, size * 0.11, size * 0.11);
+    painter.setBrush(QColor(157, 93, 255));
+    painter.drawEllipse(center, size * 0.035, size * 0.035);
+    return QIcon(pixmap);
 }
 
 }  // namespace
@@ -71,9 +110,11 @@ PlaylistsPanel::PlaylistsPanel(PlaylistStore& store, QWidget* parent)
 
     playlists_ = new QListWidget(this);
     playlists_->setObjectName(QStringLiteral("playlistsList"));
+    playlists_->setIconSize(QSize(40, 40));
 
     tracks_ = new QListWidget(this);
     tracks_->setObjectName(QStringLiteral("playlistTracksList"));
+    tracks_->setIconSize(QSize(32, 32));
 
     addTracksButton_ = new QPushButton(tr("Добавить треки…"), this);
     addTracksButton_->setObjectName(QStringLiteral("addTracksButton"));
@@ -214,9 +255,8 @@ void PlaylistsPanel::addFiles(const QStringList& files) {
     for (const QString& file : files) {
         const QFileInfo info(file);
         if (!info.isFile() || !info.isReadable()) continue;
-        Track track;
-        track.path = std::filesystem::u8path(info.absoluteFilePath().toStdString());
-        track.title = info.completeBaseName();
+        const Track track = MusicLibrary::readTrackMetadata(
+            std::filesystem::u8path(info.absoluteFilePath().toStdString()));
         // Дубликаты разрешены: фильтр и уникальность — задача вызывающего.
         store_.addTrack(name, track);
     }
@@ -243,6 +283,14 @@ void PlaylistsPanel::refresh() {
         auto* item = new QListWidgetItem(
             entry.name + QLatin1Char('\n') + tr("Треков: %1").arg(entry.playlist->size()),
             playlists_);
+        QByteArray coverData;
+        for (int i = 0; i < entry.playlist->size(); ++i) {
+            if (!entry.playlist->at(i).coverData.isEmpty()) {
+                coverData = entry.playlist->at(i).coverData;
+                break;
+            }
+        }
+        item->setIcon(makeCoverIcon(coverData, 40));
         item->setData(Qt::UserRole, entry.name);
         if (entry.name.compare(selected, Qt::CaseInsensitive) == 0) {
             playlists_->setCurrentItem(item);
@@ -261,7 +309,9 @@ void PlaylistsPanel::refreshTracks() {
     int count = 0;
     if (entry != nullptr) {
         for (int i = 0; i < entry->playlist->size(); ++i) {
-            tracks_->addItem(trackLabel(entry->playlist->at(i)));
+            const Track& track = entry->playlist->at(i);
+            new QListWidgetItem(makeCoverIcon(track.coverData, 32), trackLabel(track),
+                                tracks_);
         }
         count = entry->playlist->size();
     }

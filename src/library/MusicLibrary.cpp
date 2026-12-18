@@ -217,35 +217,6 @@ bool compareForAlbumOrder(const Track& a, const Track& b) {
     return a.path < b.path;
 }
 
-Track readTrackMetadata(const std::filesystem::path& path) {
-    Track track;
-    track.path = canonicalPath(path);
-
-    const TagLib::FileRef media(track.path.c_str());
-    if (!media.isNull()) {
-        if (const TagLib::Tag* tag = media.tag()) {
-            track.title = toQString(tag->title());
-            track.artist = toQString(tag->artist());
-            track.album = toQString(tag->album());
-            track.trackNumber = static_cast<int>(tag->track());
-            track.genre = toQString(tag->genre()).trimmed();
-        }
-        if (const TagLib::AudioProperties* properties = media.audioProperties()) {
-            track.durationMs = properties->lengthInMilliseconds();
-        }
-    }
-
-    if (track.title.trimmed().isEmpty()) {
-        track.title = pathToQString(track.path.stem());
-    }
-    track.artist = track.artist.trimmed();
-    track.album = track.album.trimmed();
-    // Битый/пустой файл: положительная длительность нужна GUI и статистике.
-    if (track.durationMs <= 0) track.durationMs = fallbackDurationMs(track.path);
-    track.coverData = readCover(track.path);
-    return track;
-}
-
 QString coverExtension(const QByteArray& data) {
     if (data.size() >= 3 && static_cast<unsigned char>(data.at(0)) == 0xFF &&
         static_cast<unsigned char>(data.at(1)) == 0xD8 &&
@@ -378,12 +349,41 @@ void loadTracksFromDatabase(const QSqlDatabase& db, std::vector<Track>& tracks) 
 void scanWithoutDatabase(const std::filesystem::path& dir, std::vector<Track>& tracks) {
     tracks.clear();
     for (const auto& file : collectAudioFiles(dir)) {
-        tracks.push_back(readTrackMetadata(file));
+        tracks.push_back(MusicLibrary::readTrackMetadata(file));
     }
     std::sort(tracks.begin(), tracks.end(), compareForAlbumOrder);
 }
 
 }  // namespace
+
+Track MusicLibrary::readTrackMetadata(const std::filesystem::path& path) {
+    Track track;
+    track.path = canonicalPath(path);
+
+    const TagLib::FileRef media(track.path.c_str());
+    if (!media.isNull()) {
+        if (const TagLib::Tag* tag = media.tag()) {
+            track.title = toQString(tag->title());
+            track.artist = toQString(tag->artist());
+            track.album = toQString(tag->album());
+            track.trackNumber = static_cast<int>(tag->track());
+            track.genre = toQString(tag->genre()).trimmed();
+        }
+        if (const TagLib::AudioProperties* properties = media.audioProperties()) {
+            track.durationMs = properties->lengthInMilliseconds();
+        }
+    }
+
+    if (track.title.trimmed().isEmpty()) {
+        track.title = pathToQString(track.path.stem());
+    }
+    track.artist = track.artist.trimmed();
+    track.album = track.album.trimmed();
+    // Битый/пустой файл: положительная длительность нужна GUI и статистике.
+    if (track.durationMs <= 0) track.durationMs = fallbackDurationMs(track.path);
+    track.coverData = readCover(track.path);
+    return track;
+}
 
 MusicLibrary::MusicLibrary(QObject* parent)
     : QObject(parent),

@@ -35,6 +35,8 @@ public:
     // не встраиваем, чтобы контракт оставался минимальным.
     const std::vector<Track>& tracks() const;
 
+    static Track readTrackMetadata(const std::filesystem::path& path);
+
     void clear();
 
 signals:

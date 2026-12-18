@@ -2,7 +2,9 @@
 
 #include "library/Track.hpp"
 
+#include <QByteArray>
 #include <QList>
+#include <QString>
 #include <QWidget>
 
 #include <vector>
@@ -14,6 +16,7 @@ class QEvent;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 class QSortFilterProxyModel;
 class QStackedWidget;
 class QTableView;
@@ -41,18 +44,41 @@ protected:
     void changeEvent(QEvent* event) override;
 
 private:
+    struct AlbumEntry {
+        QString key;
+        QString title;
+        QString artist;
+        QList<int> rows;
+        QByteArray coverData;
+        bool isUnknown = false;
+    };
+
     void rebuildAlbums();
     void filterAlbums(const QString& text);
     void applyViewMode(int index);
+    void openAlbum(const QString& key);
+    void closeAlbum();
+    void refreshOpenedAlbum();
 
     MusicLibrary& library_;
     LibraryModel* model_;
     QSortFilterProxyModel* proxy_;
     QTableView* view_;
     QListWidget* albumsView_;
+    QWidget* albumPage_ = nullptr;
+    QLabel* albumCoverLabel_ = nullptr;
+    QLabel* albumTitleLabel_ = nullptr;
+    QLabel* albumMetaLabel_ = nullptr;
+    QPushButton* albumPlayButton_ = nullptr;
+    QPushButton* albumBackButton_ = nullptr;
+    LibraryModel* albumTracksModel_ = nullptr;
+    QTableView* albumTracksView_ = nullptr;
     QStackedWidget* viewStack_;
     QComboBox* viewModeCombo_;
     QLabel* folderLabel_;
     QLineEdit* search_;
+    std::vector<AlbumEntry> albums_;
+    QString openedAlbumKey_;
+    QList<int> openedAlbumRows_;
     bool hasCustomFolder_ = false;
 };

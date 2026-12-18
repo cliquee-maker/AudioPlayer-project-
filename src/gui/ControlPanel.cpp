@@ -65,8 +65,8 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     shuffleBtn_->setCheckable(true);
     shuffleBtn_->setToolTip(tr("Перемешать"));
 
-    // Ряд как в современных плеерах: перемешать, назад, крупная play/pause,
-    // вперёд, повтор. Стоп и эффект — отдельной компактной строкой ниже.
+    // Верхний ряд: назад, крупная play/pause, вперёд.
+    // Нижний ряд: перемешать, стоп, эффект, повтор (shuffle под prev, repeat под next).
     const QSize navSize(38, 38);
     const QSize playSize(52, 52);
     const QSize modeSize(36, 36);
@@ -114,27 +114,29 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     volumeIcon_->setFixedSize(28, 28);
 
     auto* playbackButtons = new QVBoxLayout;
-    playbackButtons->setSpacing(2);
+    playbackButtons->setSpacing(4);
+    playbackButtons->addStretch(1);
 
     auto* transportRow = new QHBoxLayout;
-    transportRow->setSpacing(6);
+    transportRow->setSpacing(14);
     transportRow->addStretch(1);
-    transportRow->addWidget(shuffleBtn_);
     transportRow->addWidget(prevBtn_);
     transportRow->addWidget(playBtn_);
     transportRow->addWidget(nextBtn_);
-    transportRow->addWidget(repeatBtn_);
     transportRow->addStretch(1);
 
     auto* modeRow = new QHBoxLayout;
-    modeRow->setSpacing(10);
+    modeRow->setSpacing(4);
     modeRow->addStretch(1);
+    modeRow->addWidget(shuffleBtn_);
     modeRow->addWidget(stopBtn_);
     modeRow->addWidget(effectBtn_);
+    modeRow->addWidget(repeatBtn_);
     modeRow->addStretch(1);
 
     playbackButtons->addLayout(transportRow);
     playbackButtons->addLayout(modeRow);
+    playbackButtons->addStretch(1);
 
     auto* seekRow = new QHBoxLayout;
     seekRow->setSpacing(6);

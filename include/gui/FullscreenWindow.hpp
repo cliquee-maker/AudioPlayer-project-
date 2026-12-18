@@ -79,6 +79,7 @@ private:
     void updateLyricsDisplay();
     void applyLyricsVisibility();
     void updateCoverSize();
+    void updateTrackLabels();
     void scrollToActiveLine();
     void tickBackground();
     void setAdaptiveImage(const QImage& image);
@@ -132,4 +133,6 @@ private:
     QVector<LrcLine> syncedLines_;
     int activeLine_ = -1;
     qint64 lastPositionMs_ = 0;
+    QString rawTitle_;
+    QString rawArtist_;
 };

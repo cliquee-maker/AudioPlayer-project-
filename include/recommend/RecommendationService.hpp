@@ -18,7 +18,7 @@ class ListeningStats;
 class RecommendationService : public QObject {
     Q_OBJECT
 public:
-    static constexpr int kDefaultRefreshIntervalMs = 2 * 60 * 60 * 1000;
+    static constexpr int kDefaultRefreshIntervalMs = 60 * 1000;  // временно 1 мин для теста
 
     RecommendationService(MusicLibrary& library, ListeningStats& stats,
                           QObject* parent = nullptr);

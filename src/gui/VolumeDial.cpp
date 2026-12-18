@@ -55,11 +55,11 @@ int VolumeDial::maximum() const {
 }
 
 QSize VolumeDial::sizeHint() const {
-    return {88, 88};
+    return {116, 116};
 }
 
 QSize VolumeDial::minimumSizeHint() const {
-    return {64, 64};
+    return {80, 80};
 }
 
 void VolumeDial::setValue(int value) {
@@ -173,12 +173,12 @@ void VolumeDial::paintEvent(QPaintEvent*) {
     // Значение в центре.
     QFont valueFont = font();
     valueFont.setBold(true);
-    valueFont.setPointSizeF(std::max(8.0, r * 0.22));
+    valueFont.setPointSizeF(std::max(8.0, r * 0.20));
     painter.setFont(valueFont);
     painter.setPen(QColor(235, 238, 245));
-    painter.drawText(QRectF(c.x() - knobRadius * 0.5,
+    painter.drawText(QRectF(c.x() - knobRadius * 0.65,
                             c.y() - knobRadius * 0.5,
-                            knobRadius, knobRadius),
+                            knobRadius * 1.3, knobRadius),
                      Qt::AlignCenter, QString::number(value_));
 
     if (hasFocus()) {

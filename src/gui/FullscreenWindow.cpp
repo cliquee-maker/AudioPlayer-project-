@@ -34,9 +34,12 @@
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QTextEdit>
+#include <QTextLayout>
+#include <QTextOption>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QtMath>
 
 #include <algorithm>
 #include <limits>
@@ -54,6 +57,49 @@ QString formatMs(qint64 ms) {
     return QStringLiteral("%1:%2")
         .arg(total / 60, 2, 10, QLatin1Char('0'))
         .arg(total % 60, 2, 10, QLatin1Char('0'));
+}
+
+QString formatWrappedText(const QString& text, const QFont& font, int maxWidth,
+                          int maxLines, int& outHeight) {
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty() || maxWidth <= 0 || maxLines <= 0) {
+        outHeight = 0;
+        return {};
+    }
+
+    QTextOption option;
+    option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+
+    QTextLayout layout(trimmed, font);
+    layout.setTextOption(option);
+    layout.beginLayout();
+
+    QStringList lines;
+    int lastLineStart = 0;
+    qreal totalHeight = 0.0;
+    bool overflow = false;
+
+    while (true) {
+        QTextLine line = layout.createLine();
+        if (!line.isValid()) break;
+        line.setLineWidth(maxWidth);
+        if (lines.size() == maxLines) {
+            overflow = true;
+            break;
+        }
+        lastLineStart = line.textStart();
+        lines.append(trimmed.mid(line.textStart(), line.textLength()).trimmed());
+        totalHeight += line.height();
+    }
+    layout.endLayout();
+
+    if (overflow && !lines.isEmpty()) {
+        lines.last() = QFontMetrics(font).elidedText(
+            trimmed.mid(lastLineStart).trimmed(), Qt::ElideRight, maxWidth);
+    }
+
+    outHeight = std::max(QFontMetrics(font).height(), qCeil(totalHeight)) + 4;
+    return lines.join(QLatin1Char('\n'));
 }
 
 class FullscreenLyricsDelegate : public QStyledItemDelegate {
@@ -248,14 +294,19 @@ void FullscreenWindow::setupUi() {
     titleLabel_ = new QLabel(leftColumn_);
     titleLabel_->setObjectName(QStringLiteral("fullscreenTitleLabel"));
     titleLabel_->setAlignment(Qt::AlignCenter);
-    titleLabel_->setWordWrap(true);
-    titleLabel_->setMaximumWidth(460);
+    titleLabel_->setWordWrap(false);
+    QFont titleFont = titleLabel_->font();
+    titleFont.setPixelSize(22);
+    titleFont.setBold(true);
+    titleLabel_->setFont(titleFont);
 
     artistLabel_ = new QLabel(leftColumn_);
     artistLabel_->setObjectName(QStringLiteral("fullscreenArtistLabel"));
     artistLabel_->setAlignment(Qt::AlignCenter);
-    artistLabel_->setWordWrap(true);
-    artistLabel_->setMaximumWidth(460);
+    artistLabel_->setWordWrap(false);
+    QFont artistFont = artistLabel_->font();
+    artistFont.setPixelSize(14);
+    artistLabel_->setFont(artistFont);
 
     const QColor transportColor(255, 255, 255);
     const QColor transportChecked(255, 255, 255);
@@ -646,7 +697,9 @@ void FullscreenWindow::retranslateUi() {
     refreshRepeatButton();
     refreshVolumeUi(volumeSlider_->value());
     if (playlist_.current() == nullptr) {
-        titleLabel_->setText(tr("—"));
+        rawTitle_ = tr("—");
+        rawArtist_.clear();
+        updateTrackLabels();
     }
     updateLyricsDisplay();
 }
@@ -711,6 +764,44 @@ void FullscreenWindow::updateCoverSize() {
     const int maxByWidth = lyricsVisible_ ? std::max(200, qRound(w * 0.34))
                                           : std::max(200, qRound(w * 0.55));
     coverWidget_->setTargetSize(std::min(maxByHeight, maxByWidth));
+    updateTrackLabels();
+}
+
+void FullscreenWindow::updateTrackLabels() {
+    if (titleLabel_ == nullptr || artistLabel_ == nullptr) return;
+
+    const int coverSide = coverWidget_ != nullptr ? coverWidget_->width() : 280;
+    const int maxAvail = (leftColumn_ != nullptr && leftColumn_->width() > 40)
+                             ? leftColumn_->width() - 24
+                             : 460;
+    const int upperBound = std::max(240, std::min(460, maxAvail));
+    const int textWidth = std::clamp(std::max(coverSide + 60, 320), 240, upperBound);
+
+    titleLabel_->ensurePolished();
+    artistLabel_->ensurePolished();
+
+    int titleH = 0;
+    const QString wrappedTitle =
+        formatWrappedText(rawTitle_, titleLabel_->font(), textWidth, 2, titleH);
+    titleLabel_->setFixedWidth(textWidth);
+    titleLabel_->setFixedHeight(std::max(titleH, QFontMetrics(titleLabel_->font()).height() + 4));
+    titleLabel_->setText(wrappedTitle);
+    titleLabel_->setToolTip(wrappedTitle.contains(QChar(0x2026)) ? rawTitle_ : QString());
+
+    if (rawArtist_.trimmed().isEmpty()) {
+        artistLabel_->clear();
+        artistLabel_->setToolTip(QString());
+        artistLabel_->setVisible(false);
+    } else {
+        int artistH = 0;
+        const QString wrappedArtist =
+            formatWrappedText(rawArtist_, artistLabel_->font(), textWidth, 2, artistH);
+        artistLabel_->setVisible(true);
+        artistLabel_->setFixedWidth(textWidth);
+        artistLabel_->setFixedHeight(artistH);
+        artistLabel_->setText(wrappedArtist);
+        artistLabel_->setToolTip(wrappedArtist.contains(QChar(0x2026)) ? rawArtist_ : QString());
+    }
 }
 
 void FullscreenWindow::setPositionMs(qint64 positionMs) {
@@ -824,8 +915,9 @@ void FullscreenWindow::refreshTrack() {
     const Track* track = playlist_.current();
     if (track == nullptr) {
         coverWidget_->clearCover();
-        titleLabel_->setText(tr("—"));
-        artistLabel_->clear();
+        rawTitle_ = tr("—");
+        rawArtist_.clear();
+        updateTrackLabels();
         setAdaptiveImage(QImage());
         return;
     }
@@ -843,8 +935,9 @@ void FullscreenWindow::refreshTrack() {
     if (title.isEmpty()) {
         title = QString::fromStdString(track->path.filename().string());
     }
-    titleLabel_->setText(title);
-    artistLabel_->setText(track->artist);
+    rawTitle_ = title;
+    rawArtist_ = track->artist;
+    updateTrackLabels();
 }
 
 void FullscreenWindow::setAdaptiveImage(const QImage& image) {

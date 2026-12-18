@@ -1,5 +1,6 @@
 #include "library/PlaylistStore.hpp"
 
+#include "library/MusicLibrary.hpp"
 #include "library/Playlist.hpp"
 
 #include <nlohmann/json.hpp>
@@ -11,6 +12,7 @@
 
 #include <exception>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -50,6 +52,7 @@ json trackToJson(const Track& track) {
     item["artist"] = track.artist.toStdString();
     item["album"] = track.album.toStdString();
     item["trackNumber"] = track.trackNumber;
+    item["genre"] = track.genre.toStdString();
     item["durationMs"] = track.durationMs;
     item["coverData"] = track.coverData.toBase64().toStdString();
     return item;
@@ -217,10 +220,32 @@ bool PlaylistStore::load(const std::filesystem::path& file) {
                 track.album = trackItem.contains("album") ? jsonString(trackItem, "album")
                                                           : QString();
                 track.trackNumber = trackItem.value("trackNumber", 0);
+                track.genre = trackItem.contains("genre") ? jsonString(trackItem, "genre")
+                                                          : QString();
                 track.durationMs = trackItem.value("durationMs", qint64{0});
                 if (trackItem.contains("coverData")) {
                     track.coverData = QByteArray::fromBase64(QByteArray::fromStdString(
                         trackItem.at("coverData").get<std::string>()));
+                }
+                if (track.coverData.isEmpty() ||
+                    (track.artist.isEmpty() && track.album.isEmpty() &&
+                     track.durationMs <= 0)) {
+                    std::error_code ec;
+                    if (std::filesystem::is_regular_file(track.path, ec)) {
+                        const Track fresh = MusicLibrary::readTrackMetadata(track.path);
+                        const QString stem =
+                            QString::fromStdString(track.path.stem().u8string());
+                        if ((track.title.isEmpty() || track.title == stem) &&
+                            !fresh.title.isEmpty()) {
+                            track.title = fresh.title;
+                        }
+                        if (track.artist.isEmpty()) track.artist = fresh.artist;
+                        if (track.album.isEmpty()) track.album = fresh.album;
+                        if (track.genre.isEmpty()) track.genre = fresh.genre;
+                        if (track.trackNumber == 0) track.trackNumber = fresh.trackNumber;
+                        if (track.durationMs <= 0) track.durationMs = fresh.durationMs;
+                        if (track.coverData.isEmpty()) track.coverData = fresh.coverData;
+                    }
                 }
                 entry.tracks.push_back(std::move(track));
             }

@@ -746,8 +746,7 @@ void MainWindow::openAudioFileDialog() {
             }
         }
         if (!found) {
-            track.path = path;
-            track.title = QFileInfo(file).completeBaseName();
+            track = MusicLibrary::readTrackMetadata(path);
         }
         playlist_.add(track);
         index = playlist_.size() - 1;
