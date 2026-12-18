@@ -168,14 +168,19 @@ void StatisticsDialog::refreshPage(PeriodPage& page) {
 }
 
 QString StatisticsDialog::trackLabel(const std::filesystem::path& path) const {
+    const auto displayFileName = [](const std::filesystem::path& file) {
+        const std::filesystem::path stem = file.stem();
+        if (!stem.empty()) return QString::fromStdString(stem.string());
+        return QString::fromStdString(file.filename().string());
+    };
     for (const Track& track : library_.tracks()) {
         if (track.path != path) continue;
         QString title = track.title.trimmed();
-        if (title.isEmpty()) title = QString::fromStdString(path.filename().string());
+        if (title.isEmpty()) title = displayFileName(path);
         const QString artist = track.artist.trimmed();
         return artist.isEmpty() ? title : title + QStringLiteral(" — ") + artist;
     }
-    return QString::fromStdString(path.filename().string());
+    return displayFileName(path);
 }
 
 QString StatisticsDialog::formatDuration(qint64 ms) const {

@@ -36,7 +36,8 @@ class TestPlaybackTracker : public QObject {
     Q_OBJECT
 
 private slots:
-    void shortSessionIsNotRecorded();
+    void partialSessionIsRecordedLive();
+    void discardRemovesPartialSession();
     void longSessionIsRecorded();
     void seekIsNotCounted();
     void pauseIsNotCounted();
@@ -45,7 +46,35 @@ private slots:
     void sameTrackDoesNotResetSession();
 };
 
-void TestPlaybackTracker::shortSessionIsNotRecorded() {
+void TestPlaybackTracker::partialSessionIsRecordedLive() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    ListeningStats stats(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    QVERIFY(stats.isReady());
+
+    PlaybackTracker tracker(stats);
+    const Track track = makeTrack(QStringLiteral("/music/a.mp3"), 180'000);
+    tracker.setCurrentTrack(track);
+    tracker.onStateChanged(true);
+    playFromTo(tracker, 0, 5'000);
+
+    // Частично прослушанный трек виден в статистике ещё до переключения.
+    QCOMPARE(stats.totalPlays(ListeningStats::Period::AllTime), 1);
+    QCOMPARE(stats.totalListeningMs(ListeningStats::Period::AllTime), qint64(5'000));
+    QCOMPARE(stats.playCountFor(track.path), 1);
+
+    // Прогресс дописывается в ту же строку, счётчик прослушиваний не растёт.
+    playFromTo(tracker, 5'000, 10'000);
+    QCOMPARE(stats.totalPlays(ListeningStats::Period::AllTime), 1);
+    QCOMPARE(stats.totalListeningMs(ListeningStats::Period::AllTime), qint64(10'000));
+
+    tracker.setCurrentTrack(makeTrack(QStringLiteral("/music/b.mp3"), 180'000));
+    QCOMPARE(stats.totalPlays(ListeningStats::Period::AllTime), 1);
+    QCOMPARE(stats.totalListeningMs(ListeningStats::Period::AllTime), qint64(10'000));
+    QCOMPARE(stats.playCountFor(track.path), 1);
+}
+
+void TestPlaybackTracker::discardRemovesPartialSession() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     ListeningStats stats(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
@@ -55,10 +84,11 @@ void TestPlaybackTracker::shortSessionIsNotRecorded() {
     tracker.setCurrentTrack(makeTrack(QStringLiteral("/music/a.mp3"), 180'000));
     tracker.onStateChanged(true);
     playFromTo(tracker, 0, 5'000);
+    QCOMPARE(stats.totalPlays(ListeningStats::Period::AllTime), 1);
 
-    tracker.setCurrentTrack(makeTrack(QStringLiteral("/music/b.mp3"), 180'000));
-
+    tracker.discard();
     QCOMPARE(stats.totalPlays(ListeningStats::Period::AllTime), 0);
+    QCOMPARE(stats.totalListeningMs(ListeningStats::Period::AllTime), qint64(0));
 }
 
 void TestPlaybackTracker::longSessionIsRecorded() {

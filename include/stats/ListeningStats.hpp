@@ -68,6 +68,14 @@ public:
     // Явная метка времени — для тестов и импорта истории.
     void recordPlay(const Track& track, qint64 listenedMs, qint64 timestampMs);
 
+    // Пошаговая запись текущей сессии для статистики в реальном времени:
+    // insertPlay создаёт строку события и возвращает её id, updatePlay
+    // обновляет listened_ms/completed той же строки без роста числа
+    // прослушиваний, removePlay удаляет ещё не завершённую сессию.
+    qint64 insertPlay(const Track& track, qint64 listenedMs, qint64 timestampMs);
+    bool updatePlay(qint64 playId, const Track& track, qint64 listenedMs);
+    bool removePlay(qint64 playId);
+
     // Wrapped-экран: топ артистов за период.
     QList<ArtistStat> topArtists(Period period, int n) const;
 

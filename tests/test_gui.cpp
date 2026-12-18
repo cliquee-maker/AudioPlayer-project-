@@ -1328,6 +1328,27 @@ void GuiTest::libraryStatisticsDialogShowsPeriodStats() {
     statsButton->click();
     QCOMPARE(statsSpy.count(), 1);
 
+    // Если трека нет в библиотеке, показываем имя файла без расширения.
+    ListeningStats outsideStats(
+        pathFromDb(dir.filePath(QStringLiteral("stats-outside.db"))));
+    QVERIFY(outsideStats.isReady());
+    Track outsideTrack;
+    outsideTrack.path = pathFromDb(QStringLiteral("/music/9mice - ALASKA.mp3"));
+    outsideTrack.title = QStringLiteral("ALASKA");
+    outsideTrack.artist = QStringLiteral("9mice");
+    outsideTrack.durationMs = 180'000;
+    outsideStats.recordPlay(outsideTrack, 60'000);
+    StatisticsDialog outsideDialog(outsideStats, library);
+    auto* outsidePage =
+        outsideDialog.findChild<QWidget*>(QStringLiteral("statisticsWeekPage"));
+    QVERIFY(outsidePage != nullptr);
+    auto* outsideTracks =
+        outsidePage->findChild<QListWidget*>(QStringLiteral("statsTopTracksList"));
+    QVERIFY(outsideTracks != nullptr);
+    QCOMPARE(outsideTracks->count(), 1);
+    QVERIFY(outsideTracks->item(0)->text().contains(QStringLiteral("9mice - ALASKA")));
+    QVERIFY(!outsideTracks->item(0)->text().contains(QStringLiteral(".mp3")));
+
     // MainWindow по нажатию открывает диалог статистики.
     Playlist queue;
     PlaylistStore store;

@@ -92,11 +92,15 @@ void ListeningStats::recordPlay(const Track& track, qint64 listenedMs) {
 }
 
 void ListeningStats::recordPlay(const Track& track, qint64 listenedMs, qint64 timestampMs) {
-    if (!isReady()) return;
+    insertPlay(track, listenedMs, timestampMs);
+}
+
+qint64 ListeningStats::insertPlay(const Track& track, qint64 listenedMs, qint64 timestampMs) {
+    if (!isReady()) return -1;
 
     if (track.path.empty()) {
         qWarning() << "ListeningStats::recordPlay: пустой путь, событие пропущено";
-        return;
+        return -1;
     }
 
     const qint64 listened = std::max<qint64>(0, listenedMs);
@@ -108,7 +112,7 @@ void ListeningStats::recordPlay(const Track& track, qint64 listenedMs, qint64 ti
     QSqlDatabase database = impl_->database.db();
     if (!database.transaction()) {
         impl_->lastError = database.lastError().text();
-        return;
+        return -1;
     }
 
     QSqlQuery query(database);
@@ -129,7 +133,7 @@ void ListeningStats::recordPlay(const Track& track, qint64 listenedMs, qint64 ti
         impl_->lastError = queryError(query);
         database.rollback();
         qWarning() << "ListeningStats::recordPlay:" << impl_->lastError;
-        return;
+        return -1;
     }
 
     // Снимок жанра для topTags(): источник 'taglib', как и при сканировании
@@ -162,10 +166,54 @@ void ListeningStats::recordPlay(const Track& track, qint64 listenedMs, qint64 ti
         impl_->lastError = database.lastError().text();
         database.rollback();
         qWarning() << "ListeningStats::recordPlay:" << impl_->lastError;
-        return;
+        return -1;
     }
 
+    const qint64 playId = query.lastInsertId().toLongLong();
     emit statsChanged();
+    return playId;
+}
+
+bool ListeningStats::updatePlay(qint64 playId, const Track& track, qint64 listenedMs) {
+    if (!isReady() || playId <= 0) return false;
+
+    const qint64 listened = std::max<qint64>(0, listenedMs);
+    const bool completed =
+        track.durationMs > 0 && listened >= (track.durationMs * 9) / 10;
+
+    QSqlQuery query(impl_->database.db());
+    query.prepare(QStringLiteral(
+        "UPDATE plays SET listened_ms = :listened, completed = :completed,"
+        "                 duration_ms = CASE WHEN duration_ms <= 0 AND :duration > 0"
+        "                                   THEN :duration ELSE duration_ms END"
+        " WHERE id = :id"));
+    query.bindValue(QStringLiteral(":listened"), listened);
+    query.bindValue(QStringLiteral(":completed"), completed ? 1 : 0);
+    query.bindValue(QStringLiteral(":duration"), std::max<qint64>(0, track.durationMs));
+    query.bindValue(QStringLiteral(":id"), playId);
+    if (!query.exec()) {
+        impl_->lastError = queryError(query);
+        qWarning() << "ListeningStats::updatePlay:" << impl_->lastError;
+        return false;
+    }
+    if (query.numRowsAffected() <= 0) return false;
+    emit statsChanged();
+    return true;
+}
+
+bool ListeningStats::removePlay(qint64 playId) {
+    if (!isReady() || playId <= 0) return false;
+
+    QSqlQuery query(impl_->database.db());
+    query.prepare(QStringLiteral("DELETE FROM plays WHERE id = :id"));
+    query.bindValue(QStringLiteral(":id"), playId);
+    if (!query.exec()) {
+        impl_->lastError = queryError(query);
+        qWarning() << "ListeningStats::removePlay:" << impl_->lastError;
+        return false;
+    }
+    if (query.numRowsAffected() > 0) emit statsChanged();
+    return true;
 }
 
 QList<ListeningStats::ArtistStat> ListeningStats::topArtists(Period period, int n) const {
