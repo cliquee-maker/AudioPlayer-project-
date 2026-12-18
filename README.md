@@ -1,203 +1,228 @@
-# 🎵 LOCAL AUDIO PLAYER
+# LOCAL AUDIO PLAYER
 
 [![CI](https://github.com/cliquee-maker/AudioPlayer-project-/actions/workflows/ci.yml/badge.svg)](https://github.com/cliquee-maker/AudioPlayer-project-/actions/workflows/ci.yml)
 
-**LOCAL AUDIO PLAYER** — это программа для локального прослушивания аудиофайлов с поддержкой библиотеки треков, плейлистов, визуализации звука и настраиваемого эквалайзера.
+Кроссплатформенный настольный аудиоплеер на **C++17** и **Qt 6** для Linux и Windows. Объединяет локальную медиатеку с кэшированием в SQLite, плейлисты и очередь воспроизведения, визуализацию звука, синхронизированные тексты песен (караоке), локальные и внешние рекомендации, адаптивные темы оформления и интеграцию с системой через MPRIS2.
 
 ---
 
-## 🛠 Технологический стек
+## Возможности
 
-* **Язык программирования:** C++
-* **Графика и звук:** Qt 6 (Qt Widgets) — рендеринг интерфейса, обработка ввода, окна и диалоги.
-* **Пользовательский интерфейс (GUI):** Qt Widgets (Qt Designer для разметки `.ui`, модель/представление для списков) — окна плеера, библиотеки, плейлистов и настроек.
-* **Воспроизведение аудио:** Qt Multimedia — `QMediaPlayer` + `QAudioOutput` (play/pause/stop/seek/громкость/состояние).
-* **Метаданные аудио:** TagLib — чтение тегов (исполнитель, альбом, обложка, длительность) из файлов.
-* **Сериализация данных:** nlohmann/json — сохранение и загрузка плейлистов и настроек в формате `.plst` (JSON).
-* **Сборка проекта:** CMake (Qt6 + `AUTOMOC`/`AUTOUIC`/`AUTORCC`).
+### Библиотека и метаданные
+- **Поддерживаемые форматы:** `MP3`, `WAV`, `OGG`, `FLAC`.
+- **Сканирование папок и открытие файлов:** рекурсивное сканирование выбранной папки или быстрый запуск отдельного файла (`Ctrl+O`).
+- **Чтение тегов и обложек (TagLib):** название, исполнитель, альбом, жанр, длительность и встроенная обложка альбома.
+- **Инкрементальный кэш в SQLite:** при повторном сканировании неизменённые файлы (по `mtime` и размеру) не перечитываются; обложки кэшируются на диске.
+- **Два вида каталога:** таблица треков и сетка альбомов с переходом к трекам альбома, мгновенный поиск и сортировка.
+
+### Воспроизведение и очередь
+- **Транспорт и режимы:** воспроизведение, пауза, стоп, перемотка кликом по шкале прогресса, переключение треков, повтор (`Выкл` / `Трек` / `Плейлист`) и перемешивание (`Shuffle`).
+- **Управление громкостью:** логарифмическая шкала громкости, выбор между ползунком и круглой ручкой (`VolumeDial`), быстрое приглушение звука (`Ctrl+M`).
+- **Горячее переключение аудиовыхода:** автоматическое восстановление воспроизведения при подключении или отключении наушников и колонок.
+- **Активная очередь:** отдельная вкладка с добавлением треков и альбомов в очередь, переупорядочиванием и быстрым переходом к любому треку.
+- **Интеграция с Linux MPRIS2 (D-Bus):** отображение текущего трека и обложки в окружении рабочего стола и на экране блокировки, управление с мультимедийных клавиш и Bluetooth-гарнитур.
+
+### Плейлисты
+- **Управление коллекциями:** создание и удаление пользовательских плейлистов, добавление и удаление треков, добавление целых альбомов.
+- **Хранение в `.plst` (JSON):** автоматическое сохранение и загрузка всех плейлистов через `nlohmann/json`.
+
+### Синхронизированные тексты песен (LRCLIB)
+- **Автозагрузка и кэш:** асинхронный поиск текстов текущего трека через [LRCLIB](https://lrclib.net) с локальным кэшированием в SQLite.
+- **Караоке-режим:** парсинг `.lrc`, подсветка и плавная прокрутка активной строки, переход к нужному моменту трека по клику на строку (click-to-seek).
+
+### Статистика и рекомендации
+- **Учёт прослушиваний:** сохранение истории воспроизведения, подсчёт завершённых прослушиваний, топ исполнителей, треков и жанров по периодам (`7 дней`, `30 дней`, `Год`, `За всё время`).
+- **Локальные подборки:** автоматическое формирование полок рекомендаций (*«Похожее на любимое»*, *«Любимые жанры»*, *«Для вечера»*, *«Новое из библиотеки»*), работающее полностью офлайн.
+- **Внешние открытия (MusicBrainz + ListenBrainz):** поиск похожих исполнителей, популярных релизов и сайд-проектов с ограничением частоты запросов (`RateLimiter`) и кэшированием ответов (`ApiCache`).
+
+### Интерфейс, визуализация и персонализация
+- **Визуализатор (`QPainter`):** столбцы спектра и осциллограф с переключением двойным кликом или из меню.
+- **Темы оформления:** системная, тёмная, светлая, адаптивная и собственный градиент.
+- **Стиль обложки:** статичная обложка или вращающаяся виниловая пластинка.
+- **Полноэкранный режим (`F` / `F11`):** адаптивный живой фон из обложки и переключаемая панель синхронизированных текстов.
+- **Мини-режим (`M`):** компактное окно управления поверх других окон.
+- **Язык интерфейса:** переключение между **Русским** и **English** на лету без перезапуска.
 
 ---
 
-## 🚀 Основные возможности
+## Горячие клавиши
 
-### 📚 Библиотека и файлы
-* **Сканирование локальных папок:** Автоматическое добавление аудиофайлов в библиотеку по указанному пути.
-* **Поддерживаемые форматы:** MP3, WAV, OGG, FLAC.
-* **Чтение метаданных:** Отображение исполнителя, альбома, обложки и длительности трека.
-* **Поиск и сортировка:** Быстрый поиск по названию/исполнителю, сортировка по различным параметрам.
+Одноклавишные комбинации автоматически игнорируются, когда фокус находится в поле ввода текста.
 
-### 🎧 Плеер
-* **Базовое управление:** Воспроизведение, пауза, перемотка, следующий/предыдущий трек.
-* **Регулировка громкости и эквалайзер:** Настройка нескольких полос частот.
-* **Режимы воспроизведения:** Повтор трека/плейлиста, перемешивание (shuffle).
-* **Визуализация звука:** Спектр-анализатор и осциллограф в реальном времени (собственный `QWidget` с `QPainter`).
-
-### 📝 Плейлисты
-* **Создание и редактирование:** Добавление и удаление треков, изменение порядка.
-* **Кастомный формат файлов (`.plst`):** Сохранение и загрузка плейлистов вместе с путями к трекам.
-* **Импорт/экспорт:** Обмен плейлистами между пользователями.
-
-### ⌨️ Дополнительно
-* **Горячие клавиши:** Управление плеером без обращения к интерфейсу.
-* **Мини-режим:** Компактное окно плеера поверх других окон (`Qt::Tool` + `Qt::WindowStaysOnTopHint`).
+| Клавиша | Действие |
+|---|---|
+| `Space` / `F6` / `MediaPlayPause` | Воспроизведение / Пауза |
+| `F7` / `MediaStop` | Стоп |
+| `N` / `F8` / `MediaNext` | Следующий трек |
+| `P` / `F5` / `MediaPrevious` | Предыдущий трек |
+| `←` / `→` | Перемотка на −5 / +5 секунд |
+| `↑` / `↓` | Громкость ±5% (вне списков и ползунков) |
+| `Ctrl+M` | Приглушить / вернуть звук |
+| `Ctrl+O` | Открыть аудиофайл |
+| `Ctrl+R` | Показать / скрыть панель рекомендаций |
+| `M` | Открыть мини-режим (`M` или `Esc` — выход) |
+| `F` / `F11` | Полноэкранный режим (`F`, `F11` или `Esc` — выход; `L` — показать/скрыть текст) |
+| `Ctrl+Q` | Выход |
 
 ---
 
-##🛠 Сборка на Linux и Windows
+## Технологический стек
 
-`CMakeLists.txt` одинаковый для обеих ОС: зависимости берутся из системных пакетов
-(Linux) или из **vcpkg** (Windows), а если их нет — достраиваются из исходников
-через `FetchContent` (`-DAUDIOPLAYER_FETCH_DEPS=ON`, включено по умолчанию).
+- **Язык и сборка:** C++17, CMake ≥ 3.22 (`AUTOMOC` / `AUTOUIC` / `AUTORCC`, `CMakePresets.json`)
+- **Фреймворк:** Qt 6 (`Core`, `Gui`, `Widgets`, `Multimedia`, `Sql`, `Network`, `Test`, опционально `DBus` на Linux)
+- **Хранение данных:** SQLite (через `Qt6::Sql`) для медиатеки, статистики и кэшей; `nlohmann/json` для плейлистов `.plst`
+- **Метаданные аудио:** TagLib
+- **Внешние API:** LRCLIB, MusicBrainz, ListenBrainz (бесплатные публичные API без токенов)
+
+---
+
+## Сборка и запуск
+
+`CMakeLists.txt` единый для Linux и Windows. Если `nlohmann/json` или `TagLib` не найдены в системе или vcpkg, CMake автоматически скачает и соберёт их из исходников через `FetchContent` (`-DAUDIOPLAYER_FETCH_DEPS=ON`, включено по умолчанию).
 
 ### Linux (Arch / Manjaro)
 
 ```bash
-sudo pacman -S --needed base-devel cmake qt6-base taglib nlohmann-json
-cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build -j$(nproc)
-./build/app
+sudo pacman -S --needed base-devel cmake ninja qt6-base qt6-multimedia taglib nlohmann-json
+cmake --preset linux-system
+cmake --build --preset linux-system --parallel
+./build/linux-system/app
 ```
 
-Ubuntu/Debian (TagLib там ставится через pkg-config, CMake это подхватывает):
+### Linux (Ubuntu / Debian)
+
+TagLib в Ubuntu/Debian подключается через `pkg-config` — CMake находит его автоматически.
 
 ```bash
-sudo apt install build-essential cmake qt6-base-dev qt6-multimedia-dev \
-                 libtag1-dev nlohmann-json3-dev pkg-config
+sudo apt update
+sudo apt install -y cmake ninja-build g++ pkg-config \
+  qt6-base-dev qt6-multimedia-dev libqt6sql6-sqlite \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+  libtag1-dev nlohmann-json3-dev
+
+cmake --preset linux-system
+cmake --build --preset linux-system --parallel
+./build/linux-system/app
 ```
 
-### Windows (MSVC + vcpkg + Qt)
+### Windows (MSVC + vcpkg + Qt 6)
 
-1. **Скачать Qt 6** — два рабочих способа (см. подробности ниже):
-
-   * **Официальный установщик** (нужен бесплатный аккаунт на qt.io):
-     <https://www.qt.io/download-qt-installer> → «Download Qt Installer» →
-     при установке отметить **Qt 6.x → Desktop → MSVC 2022 64-bit** и
-     дополнительно **Qt Multimedia** (это наш модуль `Qt6::Multimedia`).
-   * **aqtinstall** (без аккаунта, из консоли):
-
+1. **Установите Qt 6** (`MSVC 2022 64-bit` и модуль **Qt Multimedia**) любым из способов:
+   - Через [официальный установщик Qt](https://www.qt.io/download-qt-installer): выберите `Qt 6.x → Desktop → MSVC 2022 64-bit` и дополнительно `Qt Multimedia`.
+   - Через консоль с помощью `aqtinstall` (без аккаунта):
      ```powershell
      pip install aqtinstall
      aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtmultimedia
      ```
-
-   В обоих случаях запоминаем путь к Qt (например `C:\Qt\6.8.3\msvc2022_64`)
-   и сохраняем его в переменную окружения:
-
+   Сохраните путь к Qt в переменную окружения `QT_ROOT_DIR`:
    ```powershell
    setx QT_ROOT_DIR "C:\Qt\6.8.3\msvc2022_64"
    ```
 
-2. Установить остальные зависимости через [vcpkg](https://vcpkg.io)
-   (файл `vcpkg.json` уже в проекте — Qt из vcpkg ставить не нужно):
-
+2. **Подготовьте vcpkg** (зависимости `taglib` и `nlohmann-json` описаны в `vcpkg.json` в корне проекта):
    ```powershell
-   set VCPKG_ROOT=C:\vcpkg
    git clone https://github.com/microsoft/vcpkg C:\vcpkg
    C:\vcpkg\bootstrap-vcpkg.bat
-   C:\vcpkg\vcpkg install            # подтянет taglib и nlohmann-json
+   setx VCPKG_ROOT "C:\vcpkg"
    ```
 
-3. Сконфигурировать и собрать (MSVC: «Developer PowerShell for VS 2022»):
-
+3. **Соберите проект** из *Developer PowerShell for VS 2022*:
    ```powershell
-   cmake -S . -B build -G Ninja ^
-     -DCMAKE_TOOLCHAIN_FILE=C:\vcpkg\scripts\buildsystems\vcpkg.cmake ^
-     -DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR ^
-     -DCMAKE_BUILD_TYPE=RelWithDebInfo
-   cmake --build build
+   cmake --preset windows-msvc
+   cmake --build --preset windows-msvc --parallel
    ```
-
-   Либо готовым пресетом: `cmake --preset windows-msvc && cmake --build --preset windows-msvc`.
-
-4. Чтобы DLL Qt оказались рядом с `.exe` (иначе приложение не запустится
-   на машине без Qt):
-
+   При наличии `windeployqt` рядом с Qt все необходимые DLL и плагины (включая бэкенд `Qt Multimedia`) копируются к `app.exe` автоматически после сборки. Если этого не произошло, выполните вручную:
    ```powershell
-   & $env:QT_ROOT_DIR\bin\windeployqt.exe build\app.exe
+   & "$env:QT_ROOT_DIR\bin\windeployqt.exe" build\windows-msvc\app.exe
    ```
 
-> **Важно про версии Qt:** у вас с друзьями может быть разная версия Qt
-> (6.8.3 против 6.5.x). Проект собирается с любой Qt 6.x — в `CMakeLists.txt`
-> стоит `find_package(Qt6 ...)` без жёсткой версии. Если вдруг не хватает
-> модуля Multimedia — доустановите его в Qt Maintenance Tool
-> (шестерёнка → «Qt Multimedia»).
+> **Примечания по сборке:**
+> - Поддерживается любая версия **Qt 6.x** (`find_package(Qt6 ...)` без жёсткой привязки к минорной версии).
+> - На Windows не форсируйте `/MT` (`CMAKE_MSVC_RUNTIME_LIBRARY`): Qt и триплет `x64-windows` в vcpkg собраны с `/MD`, смешивание рантаймов приводит к ошибке линковки `LNK2038`.
+> - Чтобы запретить загрузку зависимостей через `FetchContent` и использовать только системные пакеты, передайте `-DAUDIOPLAYER_FETCH_DEPS=OFF`.
 
-> **Рантайм MSVC:** не форсируйте `/MT` через `CMAKE_MSVC_RUNTIME_LIBRARY`.
-> Qt из aqtinstall и стандартный vcpkg-триплет `x64-windows` собраны с `/MD`;
-> смешивание рантаймов даёт ошибку `LNK2038` при линковке.
+### Доступные пресеты CMake
 
-> **Что делает `FetchContent`:** если `taglib` или `nlohmann-json` не найдены
-> в vcpkg/системе, CMake сам скачает их исходники и соберёт
-> (интернет нужен только при первой конфигурации). Отключить:
-> `-DAUDIOPLAYER_FETCH_DEPS=OFF`.
+| Пресет | Назначение |
+|---|---|
+| `linux-system` | Linux, системные пакеты (`RelWithDebInfo`) |
+| `windows-msvc` | Windows, MSVC + Ninja + vcpkg + Qt 6 (`RelWithDebInfo`) |
+| `windows-msvc-debug` | Windows, отладочная сборка MSVC (`Debug`) |
+| `windows-mingw` | Windows, MinGW-w64 + Ninja (`RelWithDebInfo`) |
 
-### Пресеты CMake
+---
 
-```bash
-cmake --preset linux-system   && cmake --build --preset linux-system
-cmake --preset windows-msvc   && cmake --build --preset windows-msvc
-```
+## Тестирование
 
-### Тесты
-
-Тесты написаны на Qt Test и запускаются через CTest. `BUILD_TESTING` включён
-по умолчанию, поэтому достаточно обычной сборки:
+Тесты написаны на **Qt Test** и запускаются через **CTest** (`BUILD_TESTING=ON` по умолчанию):
 
 ```bash
 cmake --preset linux-system
-cmake --build --preset linux-system
-ctest --test-dir build/linux-system --output-on-failure
+cmake --build --preset linux-system --parallel
+QT_QPA_PLATFORM=offscreen ctest --test-dir build/linux-system --output-on-failure
 ```
 
-Те же команды выполняет GitHub Actions на Linux и Windows для каждого PR
-в `main` (см. `.github/workflows/ci.yml`).
+Набор тестов покрывает основные модули проекта:
+- **БД и медиатека:** `test_database`, `test_music_library`, `musiclibrary`
+- **Плейлисты и хранилище:** `playlist`, `playliststore`
+- **Статистика и рекомендации:** `test_stats_database`, `test_stats`, `test_playback_tracker`, `test_recommendations`
+- **Сетевые клиенты и тексты песен (с подменяемым HTTP-обработчиком):** `test_http`, `test_lyrics`, `test_musicbrainz`, `test_listenbrainz`
+- **GUI и системная интеграция:** `gui`, `test_mpris` (на Linux при наличии `Qt6::DBus`)
 
-### Правила кода, чтобы проект собирался на обеих ОС
-
-* Пути к файлам — через `QDir`/`QFileInfo`/`std::filesystem`, а не через `/` в строках.
-* Ассеты (обложки, пресеты) ищем через `AUDIOPLAYER_ASSETS_DIR` (макрос из CMake),
-  а не относительно текущего каталога.
-* Никаких Linux-only вызовов (`unistd.h`, `pthread` в коде) без `#ifdef Q_OS_WIN`.
-* Разделитель путей — `QDir::separator()` / `std::filesystem::path`.
+Те же проверки автоматически выполняются в GitHub Actions на Linux и Windows для каждого PR и коммита в `main` (`.github/workflows/ci.yml`).
 
 ---
 
-## 👥 Распределение задач и зон ответственности
+## Архитектура и структура проекта
 
-> Замените заглушки на реальные имена — зоны ответственности разбиты по фактическим модулям проекта (`core/`, `audio/`, `library/`, `gui/`).
+Кодовая база разделена на статические библиотеки CMake, чтобы бизнес-логика, работа с БД и сетевые клиенты не зависели от GUI и легко тестировались:
 
-* **Никита Рудинский: Архитектура, главный цикл и аудиодвижок**
-  * Реализация класса `App`: создание `QApplication`/`QMainWindow`, главный цикл приложения (`App::run`), обработка событий.
-  * Разработка `AudioEngine` — обёртки над `QMediaPlayer`/`QAudioOutput`: play/pause/stop, громкость, перемотка (`seek`), отслеживание состояния воспроизведения через сигналы.
-  * Логика автоперехода к следующему треку по завершении текущего.
-  * Настройка сборки: `CMakeLists.txt`, `find_package(Qt6 COMPONENTS Widgets Multimedia)`, `nlohmann/json`, `AUTOMOC/AUTOUIC/AUTORCC`.
-
-* **Лукашевич Арсений: Графический интерфейс и визуализация, маркетинг**
-  * Разработка интерфейса на Qt Widgets: главное окно (`QMainWindow`), панель библиотеки, панель плейлиста, панель управления (play/пауза/стоп/громкость/перемотка).
-  * Реализация модуля `Visualizer` — собственный виджет на `QPainter`, реагирующий на громкость и время воспроизведения.
-  * Стилизация приложения: QSS-тема (`.qss`), единый визуальный стиль.
-
-* **Маскалик Алексей: Библиотека треков, плейлисты и тестирование, базы данных**
-  * Разработка `MusicLibrary`: рекурсивное сканирование папки, определение поддерживаемых форматов (`.mp3`, `.ogg`, `.wav`, `.flac`).
-  * Реализация `Track` и `Playlist`: добавление/удаление/перемещение треков, сериализация и загрузка в формате `.plst` (JSON) через `nlohmann/json`.
-  * Написание smoke-тестов (`tests/test_playlist.cpp`) и проверка сборки/тестов через `ctest`.
-  * Дальнейшее расширение метаданных (интеграция TagLib для тегов и обложек) и поддержки MP3.
-
----
-
-## 📂 Структура проекта
+- **`audio`** — `AudioEngine`: обёртка над `QMediaPlayer` и `QAudioOutput`, горячее переключение устройств вывода.
+- **`library`** — `MusicLibrary`, `Playlist`, `PlaylistStore`, SQLite (`Database`, `StatsDatabase`), статистика (`ListeningStats`, `PlaybackTracker`) и локальный движок рекомендаций (`RecommendationEngine`, `RecommendationService`).
+- **`services`** — HTTP-слой (`HttpClient`, `RateLimiter`, `ApiCache`), клиенты `MusicBrainzClient`, `ListenBrainzClient`, `ExternalDiscoveryService` и слой текстов (`LrcParser`, `LrclibClient`, `LyricsCache`, `LyricsService`).
+- **`gui`** — `MainWindow`, панели каталога/альбомов, плейлистов, очереди, рекомендаций и текстов, `Visualizer`, темы (`ThemeManager`, `AdaptiveBackdrop`), `FullscreenWindow`, `MiniPlayerWindow`, переводчик `AppTranslator` и `MprisController`.
+- **`app`** — точка входа `src/main.cpp`, связывающая все компоненты.
 
 ```text
-audio-player/
+AudioPlayer-project-/
+├── .github/workflows/ci.yml   # CI: сборка и тесты на Linux и Windows
 ├── assets/
-│   └── music/                 # Сюда кладутся аудиофайлы (.mp3/.ogg/.wav/.flac)
+│   ├── music/                 # Папка с локальными треками по умолчанию
+│   ├── themes/                # QSS-темы (dark.qss, light.qss, adaptive.qss)
+│   ├── resources.qrc          # Ресурсы приложения (виниловая пластинка и др.)
+│   └── themes.qrc             # Ресурсы тем оформления
 ├── include/                   # Заголовочные файлы (.hpp)
-│   ├── core/                   # App — окно, главный цикл, состояние
-│   ├── audio/                  # AudioEngine — обёртка над QMediaPlayer
-│   ├── library/                 # Track, MusicLibrary (сканирование), Playlist (JSON)
-│   └── gui/                     # Visualizer и компоненты интерфейса
-├── src/                        # Реализации (.cpp) + main.cpp
-├── tests/                      # Qt Test: плейлист и сканирование библиотеки
-├── CMakeLists.txt              # Скрипт сборки CMake (Qt6, nlohmann/json)
+│   ├── api/                   # HttpClient, RateLimiter, ApiCache, MusicBrainz/ListenBrainz
+│   ├── audio/                 # AudioEngine
+│   ├── db/                    # Database (SQLite-кэш медиатеки)
+│   ├── gui/                   # Главное окно, панели, визуализатор, темы, MPRIS2
+│   ├── library/               # Track, MusicLibrary, Playlist, PlaylistStore
+│   ├── lyrics/                # LrcParser, LrclibClient, LyricsCache, LyricsService
+│   ├── recommend/             # RecommendationEngine, RecommendationService
+│   └── stats/                 # StatsDatabase, ListeningStats, PlaybackTracker
+├── src/                       # Реализации (.cpp) и main.cpp
+├── tests/                     # Автотесты Qt Test + tests/CMakeLists.txt
+├── CMakeLists.txt             # Конфигурация сборки и зависимостей
+├── CMakePresets.json          # Пресеты для Linux и Windows
+├── vcpkg.json                 # Манифест зависимостей для Windows
 └── README.md
 ```
+
+Пользовательские данные сохраняются в системном каталоге приложения (`QStandardPaths::AppDataLocation`):
+- `audioplayer.db` и `covers/` — кэш медиатеки и извлечённых обложек;
+- `stats.db` — история прослушиваний, кэш текстов LRCLIB и кэш ответов MusicBrainz/ListenBrainz;
+- `playlists.plst` — пользовательские и рекомендательные плейлисты.
+
+### Правила кроссплатформенности
+
+- Все пути к файлам формируются через `QDir` / `QFileInfo` / `std::filesystem::path`, без ручной конкатенации через `/`.
+- Доступ к встроенным ассетам осуществляется через макрос `AUDIOPLAYER_ASSETS_DIR` или ресурсы Qt (`:/...`), а не относительно текущей рабочей директории.
+- Платформозависимый код (например, D-Bus / MPRIS2) изолируется за флагами сборки (`AUDIOPLAYER_HAS_MPRIS`, `Q_OS_WIN`).
+
+---
+
+## Команда проекта
+
+- **Никита Рудинский** — архитектура, `AudioEngine` (воспроизведение, горячее переключение устройств вывода), интеграция MPRIS2, сборка CMake и CI.
+- **Лукашевич Арсений** — графический интерфейс на Qt Widgets (каталог и альбомы, полноэкранный и мини-режим, темы и адаптивный фон, визуализатор, локализация).
+- **Маскалик Алексей** — медиатека и TagLib, плейлисты (`.plst`), SQLite-базы данных, статистика прослушиваний, локальные и внешние рекомендации, тексты песен (LRCLIB) и автотесты.
