@@ -219,6 +219,7 @@ add_library(gui STATIC
     src/gui/QueuePanel.cpp
     src/gui/RecommendationsPanel.cpp
     src/gui/SimulatedVisualSource.cpp
+    src/gui/StatisticsDialog.cpp
     src/gui/ThemeManager.cpp
     src/gui/TrackInfoPanel.cpp
     src/gui/TransportIcons.cpp
@@ -243,6 +244,7 @@ add_library(gui STATIC
     include/gui/QueuePanel.hpp
     include/gui/RecommendationsPanel.hpp
     include/gui/SimulatedVisualSource.hpp
+    include/gui/StatisticsDialog.hpp
     include/gui/ThemeManager.hpp
     include/gui/TrackInfoPanel.hpp
     include/gui/TransportIcons.hpp

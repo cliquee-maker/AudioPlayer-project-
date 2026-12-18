@@ -235,10 +235,19 @@ LibraryPanel::LibraryPanel(MusicLibrary& library, QWidget* parent)
     viewModeCombo_->addItem(tr("Альбомы"));
     viewModeCombo_->setToolTip(tr("Вид каталога"));
 
+    statsButton_ = new QPushButton(tr("Статистика"), this);
+    statsButton_->setObjectName(QStringLiteral("libraryStatsButton"));
+    statsButton_->setToolTip(tr("Статистика прослушиваний"));
+
     auto* top = new QHBoxLayout;
     top->setSpacing(6);
     top->addWidget(search_, 1);
     top->addWidget(viewModeCombo_);
+    top->addWidget(statsButton_);
+    updateTopControlWidths();
+
+    connect(statsButton_, &QPushButton::clicked, this,
+            &LibraryPanel::statisticsRequested);
 
     model_ = new LibraryModel(library_, this);
     proxy_ = new AlbumSortProxyModel(this);
@@ -482,12 +491,25 @@ LibraryPanel::LibraryPanel(MusicLibrary& library, QWidget* parent)
     rebuildAlbums();
 }
 
+void LibraryPanel::updateTopControlWidths() {
+    if (viewModeCombo_ == nullptr || statsButton_ == nullptr) return;
+    viewModeCombo_->setMinimumWidth(0);
+    statsButton_->setMinimumWidth(0);
+    const int width =
+        std::max(viewModeCombo_->sizeHint().width(), statsButton_->sizeHint().width());
+    viewModeCombo_->setFixedWidth(width);
+    statsButton_->setFixedWidth(width);
+}
+
 void LibraryPanel::changeEvent(QEvent* event) {
     if (event->type() == QEvent::LanguageChange) {
         search_->setPlaceholderText(tr("Поиск по названию…"));
         viewModeCombo_->setItemText(0, tr("Все треки"));
         viewModeCombo_->setItemText(1, tr("Альбомы"));
         viewModeCombo_->setToolTip(tr("Вид каталога"));
+        statsButton_->setText(tr("Статистика"));
+        statsButton_->setToolTip(tr("Статистика прослушиваний"));
+        updateTopControlWidths();
         albumPlayButton_->setText(tr("Играть"));
         albumBackButton_->setText(tr("К альбомам"));
         model_->refreshHeaders();
