@@ -41,6 +41,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetrics>
+#include <QHeaderView>
 #include <QIcon>
 #include <QImage>
 #include <QLabel>
@@ -251,6 +252,7 @@ private slots:
     void customGradientThemeAndDialog();
     void miniModeTogglesAndRestoresMainWindow();
     void fullscreenModeAdaptiveBackdropLyricsAndToggle();
+    void columnHeadersFitAndMuteControlsSync();
     void shortcutsWorkAndIgnoreSearchInput();
 };
 
@@ -2208,6 +2210,154 @@ void GuiTest::fullscreenModeAdaptiveBackdropLyricsAndToggle() {
     QVERIFY(window.isVisible());
     QVERIFY(!fs->isVisible());
 
+    QSettings().clear();
+}
+
+void GuiTest::columnHeadersFitAndMuteControlsSync() {
+    QSettings().clear();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString musicDir = dir.filePath(QStringLiteral("music"));
+    QVERIFY(QDir().mkpath(musicDir));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/alpha.wav"),
+                           "Alpha", "Band A", "LP"));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/beta.wav"),
+                           "Beta", "Band B", "LP"));
+
+    Database db(QStringLiteral("gui-columns-mute-test-db"));
+    QVERIFY(db.open(dir.filePath(QStringLiteral("library.db"))));
+    QVERIFY(db.migrate());
+    MusicLibrary library(db);
+    library.scan(pathFromDb(musicDir));
+    QCOMPARE(static_cast<int>(library.tracks().size()), 2);
+
+    Playlist queue;
+    queue.add(library.tracks().front());
+    queue.setCurrentIndex(0);
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats;
+
+    MainWindow window(engine, library, queue, store, stats);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    // Шапки таблиц: «Исполнитель», «Альбом» и «Длительность» не обрезаются.
+    auto* libraryPanel = window.findChild<LibraryPanel*>();
+    QVERIFY(libraryPanel != nullptr);
+    const QList<QString> viewNames = {
+        QStringLiteral("libraryTracksView"),
+        QStringLiteral("libraryAlbumTracksView"),
+    };
+    for (const QString& viewName : viewNames) {
+        auto* view = libraryPanel->findChild<QTableView*>(viewName);
+        QVERIFY2(view != nullptr, qPrintable(viewName));
+        QHeaderView* header = view->horizontalHeader();
+        for (int column : {2, 3, 4}) {
+            const QString title =
+                view->model()->headerData(column, Qt::Horizontal).toString();
+            const int textWidth = QFontMetrics(header->font()).horizontalAdvance(title);
+            QVERIFY2(header->sectionSize(column) >= textWidth + 16,
+                     qPrintable(title));
+        }
+    }
+
+    // Клик по значку громкости в главном окне приглушает и возвращает звук,
+    // а пункт меню «Приглушить звук» синхронизирует своё состояние.
+    auto* control = window.findChild<ControlPanel*>();
+    QVERIFY(control != nullptr);
+    auto* volumeIcon = control->findChild<QLabel*>(QStringLiteral("volumeIcon"));
+    auto* volumeSlider = control->findChild<QSlider*>(QStringLiteral("volumeSlider"));
+    auto* muteAction = window.findChild<QAction*>(QStringLiteral("muteAction"));
+    QVERIFY(volumeIcon != nullptr);
+    QVERIFY(volumeSlider != nullptr);
+    QVERIFY(muteAction != nullptr);
+
+    volumeSlider->setValue(60);
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 60);
+    QVERIFY(!control->isMuted());
+    QVERIFY(!muteAction->isChecked());
+
+    QTest::mouseClick(volumeIcon, Qt::LeftButton, Qt::NoModifier,
+                      volumeIcon->rect().center());
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 0);
+    QVERIFY(control->isMuted());
+    QVERIFY(muteAction->isChecked());
+
+    QTest::mouseClick(volumeIcon, Qt::LeftButton, Qt::NoModifier,
+                      volumeIcon->rect().center());
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 60);
+    QVERIFY(!control->isMuted());
+    QVERIFY(!muteAction->isChecked());
+
+    muteAction->trigger();
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 0);
+    QVERIFY(control->isMuted());
+    QVERIFY(muteAction->isChecked());
+    muteAction->trigger();
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 60);
+    QVERIFY(!muteAction->isChecked());
+
+    // Ноль на ползунке тоже включает состояние «приглушено», клик по иконке
+    // возвращает последнюю ненулевую громкость.
+    volumeSlider->setValue(0);
+    QApplication::processEvents();
+    QVERIFY(control->isMuted());
+    QVERIFY(muteAction->isChecked());
+    QTest::mouseClick(volumeIcon, Qt::LeftButton, Qt::NoModifier,
+                      volumeIcon->rect().center());
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 60);
+    QVERIFY(!muteAction->isChecked());
+
+    // Полноэкранная кнопка — векторный значок, а не emoji-текст, и тоже
+    // переключает приглушение с синхронизацией главного окна.
+    auto* fullscreenAction =
+        window.findChild<QAction*>(QStringLiteral("fullscreenModeAction"));
+    QVERIFY(fullscreenAction != nullptr);
+    fullscreenAction->trigger();
+    QApplication::processEvents();
+    FullscreenWindow* fs = nullptr;
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* candidate = qobject_cast<FullscreenWindow*>(w)) {
+            fs = candidate;
+            break;
+        }
+    }
+    QVERIFY(fs != nullptr);
+    auto* muteBtn =
+        fs->findChild<QToolButton*>(QStringLiteral("fullscreenMuteButton"));
+    QVERIFY(muteBtn != nullptr);
+    QVERIFY(muteBtn->text().isEmpty());
+    QVERIFY(!muteBtn->icon().isNull());
+    const QImage normalIcon =
+        muteBtn->icon().pixmap(QSize(20, 20)).toImage();
+    QVERIFY(!normalIcon.isNull());
+
+    muteBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 0);
+    QVERIFY(muteBtn->isChecked());
+    QVERIFY(control->isMuted());
+    QVERIFY(muteAction->isChecked());
+    QVERIFY(muteBtn->icon().pixmap(QSize(20, 20)).toImage() != normalIcon);
+
+    muteBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 60);
+    QVERIFY(!control->isMuted());
+    QVERIFY(!muteAction->isChecked());
+    QCOMPARE(muteBtn->icon().pixmap(QSize(20, 20)).toImage(), normalIcon);
+
+    QTest::keyClick(fs, Qt::Key_Escape);
+    QApplication::processEvents();
+    QVERIFY(window.isVisible());
+    QVERIFY(!fs->isVisible());
     QSettings().clear();
 }
 

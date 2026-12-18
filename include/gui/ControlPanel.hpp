@@ -18,6 +18,7 @@ public:
                  QWidget* visualizer = nullptr);
 
     void setVolumeControlStyle(bool useDial);
+    bool isMuted() const { return muted_; }
 
 public slots:
     void next();
@@ -28,8 +29,10 @@ public slots:
 
 signals:
     void nextEffectRequested();
+    void mutedChanged(bool muted);
 
 protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
 
 private slots:
@@ -47,6 +50,7 @@ private:
     void refreshVolumeIcon();
     void refreshPlayButton(bool playing);
     void refreshTimeLabel(qint64 shownMs);
+    void updateMuteState(int value);
 
     AudioEngine& engine_;
     Playlist& playlist_;

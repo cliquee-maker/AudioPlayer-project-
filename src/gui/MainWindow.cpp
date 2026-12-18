@@ -60,6 +60,7 @@
 #include <QSet>
 #include <QSettings>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QShowEvent>
 #include <QSpacerItem>
 #include <QStackedWidget>
@@ -253,6 +254,7 @@ void MainWindow::setupMenus() {
     musicMenu_->addSeparator();
 
     muteAction_ = musicMenu_->addAction(QString());
+    muteAction_->setObjectName(QStringLiteral("muteAction"));
     muteAction_->setIcon(style()->standardIcon(QStyle::SP_MediaVolumeMuted));
     muteAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+M")));
     muteAction_->setCheckable(true);
@@ -506,6 +508,14 @@ void MainWindow::setupConnections() {
     connect(mediaPauseShortcut, &QShortcut::activated, &engine_, &AudioEngine::pause);
 
     connect(muteAction_, &QAction::toggled, control_, &ControlPanel::setMuted);
+    connect(control_, &ControlPanel::mutedChanged, muteAction_, [this](bool muted) {
+        const QSignalBlocker blocker(muteAction_);
+        muteAction_->setChecked(muted);
+    });
+    {
+        const QSignalBlocker blocker(muteAction_);
+        muteAction_->setChecked(control_->isMuted());
+    }
     connect(quitAction_, &QAction::triggered, this, &QWidget::close);
 
     connect(openFolderAction_, &QAction::triggered, libraryPanel_, &LibraryPanel::chooseFolder);

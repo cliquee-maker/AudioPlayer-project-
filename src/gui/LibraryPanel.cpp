@@ -10,6 +10,7 @@
 #include <QEvent>
 #include <QFileDialog>
 #include <QFont>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QIcon>
@@ -40,6 +41,18 @@ constexpr auto kViewModeKey = "library/viewMode";
 constexpr int kAlbumCoverSize = 168;
 constexpr int kAlbumHeaderCoverSize = 64;
 constexpr int kAlbumKeyRole = Qt::UserRole + 2;
+
+// Ширина секции шапки таблицы: текст заголовка + padding из QSS
+// (8 px с каждой стороны) + место под стрелку сортировки и небольшой запас.
+int headerSectionWidth(const QTableView* view, int column, int minimum) {
+    const QHeaderView* header = view->horizontalHeader();
+    const QString title = view->model() != nullptr
+        ? view->model()->headerData(column, Qt::Horizontal, Qt::DisplayRole).toString()
+        : QString();
+    const QFontMetrics metrics(header->font());
+    const int needed = metrics.horizontalAdvance(title) + 16 + 18 + 4;
+    return std::max(minimum, needed);
+}
 
 QPixmap makeAlbumPlaceholder(int size = kAlbumCoverSize) {
     QPixmap pixmap(size, size);
@@ -278,9 +291,7 @@ LibraryPanel::LibraryPanel(MusicLibrary& library, QWidget* parent)
     header->setSectionResizeMode(2, QHeaderView::Interactive);
     header->setSectionResizeMode(3, QHeaderView::Interactive);
     header->setSectionResizeMode(4, QHeaderView::Interactive);
-    header->resizeSection(2, 110);
-    header->resizeSection(3, 100);
-    header->resizeSection(4, 64);
+    updateColumnWidths();
 
     albumsView_ = new QListWidget(this);
     albumsView_->setObjectName(QStringLiteral("libraryAlbumsView"));
@@ -354,9 +365,7 @@ LibraryPanel::LibraryPanel(MusicLibrary& library, QWidget* parent)
     albumTableHeader->setSectionResizeMode(2, QHeaderView::Interactive);
     albumTableHeader->setSectionResizeMode(3, QHeaderView::Interactive);
     albumTableHeader->setSectionResizeMode(4, QHeaderView::Interactive);
-    albumTableHeader->resizeSection(2, 110);
-    albumTableHeader->resizeSection(3, 100);
-    albumTableHeader->resizeSection(4, 64);
+    updateColumnWidths();
 
     auto* albumPageLayout = new QVBoxLayout(albumPage_);
     albumPageLayout->setContentsMargins(0, 0, 0, 0);
@@ -501,6 +510,16 @@ void LibraryPanel::updateTopControlWidths() {
     statsButton_->setFixedWidth(width);
 }
 
+void LibraryPanel::updateColumnWidths() {
+    for (QTableView* table : {view_, albumTracksView_}) {
+        if (table == nullptr) continue;
+        QHeaderView* header = table->horizontalHeader();
+        header->resizeSection(2, headerSectionWidth(table, 2, 120));
+        header->resizeSection(3, headerSectionWidth(table, 3, 100));
+        header->resizeSection(4, headerSectionWidth(table, 4, 120));
+    }
+}
+
 void LibraryPanel::changeEvent(QEvent* event) {
     if (event->type() == QEvent::LanguageChange) {
         search_->setPlaceholderText(tr("Поиск по названию…"));
@@ -514,6 +533,7 @@ void LibraryPanel::changeEvent(QEvent* event) {
         albumBackButton_->setText(tr("К альбомам"));
         model_->refreshHeaders();
         albumTracksModel_->refreshHeaders();
+        updateColumnWidths();
         rebuildAlbums();
         if (!hasCustomFolder_) {
             if (library_.tracks().empty()) {

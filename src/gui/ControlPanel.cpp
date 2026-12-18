@@ -10,6 +10,7 @@
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPalette>
 #include <QSignalBlocker>
 #include <QToolButton>
@@ -112,6 +113,8 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     volumeIcon_->setAccessibleName(tr("Громкость"));
     volumeIcon_->setAlignment(Qt::AlignCenter);
     volumeIcon_->setFixedSize(28, 28);
+    volumeIcon_->setCursor(Qt::PointingHandCursor);
+    volumeIcon_->installEventFilter(this);
 
     auto* playbackButtons = new QVBoxLayout;
     playbackButtons->setSpacing(4);
@@ -251,6 +254,7 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
         const QSignalBlocker sliderBlocker(volumeSlider_);
         volumeDial_->setValue(intVol);
         volumeSlider_->setValue(intVol);
+        updateMuteState(intVol);
         const QString tip = tr("Громкость: %1%").arg(intVol);
         volumeDial_->setToolTip(tip);
         volumeSlider_->setToolTip(tip);
@@ -266,6 +270,18 @@ ControlPanel::ControlPanel(AudioEngine& engine, Playlist& playlist, QWidget* par
     // при переключении между ручкой и ползунком.
     layout->activate();
     setFixedHeight(sizeHint().height());
+}
+
+bool ControlPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == volumeIcon_ && event->type() == QEvent::MouseButtonRelease) {
+        const auto* mouseEvent = static_cast<QMouseEvent*>(event);
+        if (mouseEvent->button() == Qt::LeftButton &&
+            volumeIcon_->rect().contains(mouseEvent->position().toPoint())) {
+            setMuted(!muted_);
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 void ControlPanel::changeEvent(QEvent* event) {
@@ -370,6 +386,7 @@ void ControlPanel::onVolumeChanged(int value) {
     const QSignalBlocker sliderBlocker(volumeSlider_);
     volumeDial_->setValue(value);
     volumeSlider_->setValue(value);
+    updateMuteState(value);
     engine_.setVolume(static_cast<float>(value));
 
     const QString tip = tr("Громкость: %1%").arg(value);
@@ -377,6 +394,14 @@ void ControlPanel::onVolumeChanged(int value) {
     volumeSlider_->setToolTip(tip);
     volumeIcon_->setToolTip(tip);
     refreshVolumeIcon();
+}
+
+void ControlPanel::updateMuteState(int value) {
+    if (value > 0) volumeBeforeMute_ = value;
+    const bool muted = value <= 0;
+    if (muted_ == muted) return;
+    muted_ = muted;
+    emit mutedChanged(muted_);
 }
 
 void ControlPanel::onRepeatClicked() {
@@ -400,13 +425,13 @@ void ControlPanel::setEffectName(const QString& name) {
 
 void ControlPanel::setMuted(bool muted) {
     if (muted == muted_) return;
-    muted_ = muted;
     if (muted) {
-        volumeBeforeMute_ = volumeDial_->value();
+        const int current = volumeDial_->value();
+        if (current > 0) volumeBeforeMute_ = current;
         if (volumeBeforeMute_ <= 0) volumeBeforeMute_ = 100;
         onVolumeChanged(0);
     } else {
-        onVolumeChanged(volumeBeforeMute_);
+        onVolumeChanged(volumeBeforeMute_ > 0 ? volumeBeforeMute_ : 100);
     }
 }
 

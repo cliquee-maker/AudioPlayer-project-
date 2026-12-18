@@ -400,7 +400,8 @@ void FullscreenWindow::setupUi() {
 
     muteBtn_ = new QToolButton(leftColumn_);
     muteBtn_->setObjectName(QStringLiteral("fullscreenMuteButton"));
-    muteBtn_->setText(QStringLiteral("🔊"));
+    muteBtn_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    muteBtn_->setIconSize(QSize(20, 20));
     muteBtn_->setCheckable(true);
     muteBtn_->setFixedSize(32, 32);
 
@@ -659,6 +660,11 @@ void FullscreenWindow::applyStyleSheet() {
         "  border-radius: 15px;"
         "  padding: 4px 14px;"
         "  font-size: 12px;"
+        "}"
+        "#fullscreenPlayerWindow QToolButton#fullscreenMuteButton,"
+        "#fullscreenPlayerWindow QToolButton#fullscreenExitButton {"
+        "  padding: 0;"
+        "  border-radius: 16px;"
         "}"
         "#fullscreenPlayerWindow QSlider::groove:horizontal {"
         "  height: 5px;"
@@ -1029,10 +1035,13 @@ void FullscreenWindow::refreshVolumeUi(int value) {
     const QSignalBlocker sliderBlocker(volumeSlider_);
     const QSignalBlocker muteBlocker(muteBtn_);
     volumeSlider_->setValue(value);
-    const bool muted = (value == 0);
+    const bool muted = (value <= 0);
     muted_ = muted;
+    if (!muted) volumeBeforeMute_ = value;
     muteBtn_->setChecked(muted);
-    muteBtn_->setText(muted ? QStringLiteral("🔇") : QStringLiteral("🔊"));
+    muteBtn_->setIcon(makeTransportIcon(
+        muted ? TransportIcon::VolumeMuted : TransportIcon::Volume,
+        QColor(255, 255, 255)));
     const QString tip = tr("Громкость: %1%").arg(value);
     volumeSlider_->setToolTip(tip);
     muteBtn_->setToolTip(tip);

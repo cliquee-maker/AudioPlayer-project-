@@ -61,6 +61,7 @@ private:
     void closeAlbum();
     void refreshOpenedAlbum();
     void updateTopControlWidths();
+    void updateColumnWidths();
 
     MusicLibrary& library_;
     LibraryModel* model_;
