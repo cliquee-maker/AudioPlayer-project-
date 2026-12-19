@@ -5,8 +5,10 @@
 #include "gui/TransportIcons.hpp"
 #include "library/Playlist.hpp"
 #include "library/Track.hpp"
+#include "lyrics/LyricsSync.hpp"
 
 #include <QAbstractItemView>
+#include <QAction>
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QEasingCurve>
@@ -19,6 +21,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QListWidgetItem>
+#include <QMenu>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -397,7 +400,8 @@ void FullscreenWindow::setupUi() {
 
     muteBtn_ = new QToolButton(leftColumn_);
     muteBtn_->setObjectName(QStringLiteral("fullscreenMuteButton"));
-    muteBtn_->setText(QStringLiteral("🔊"));
+    muteBtn_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    muteBtn_->setIconSize(QSize(20, 20));
     muteBtn_->setCheckable(true);
     muteBtn_->setFixedSize(32, 32);
 
@@ -452,6 +456,9 @@ void FullscreenWindow::setupUi() {
     syncedList_->setMouseTracking(true);
     syncedList_->viewport()->setAutoFillBackground(false);
     syncedList_->viewport()->setCursor(Qt::PointingHandCursor);
+    syncedList_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(syncedList_, &QWidget::customContextMenuRequested, this,
+            &FullscreenWindow::showLyricsContextMenu);
 
     plainText_ = new QTextEdit(lyricsStack_);
     plainText_->setObjectName(QStringLiteral("fullscreenLyricsText"));
@@ -552,11 +559,13 @@ void FullscreenWindow::setupConnections() {
 
     connect(syncedList_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
         if (item == nullptr) return;
-        engine_.seek(item->data(Qt::UserRole).toLongLong());
+        const qint64 timeMs = item->data(Qt::UserRole).toLongLong();
+        engine_.seek(std::max<qint64>(0, timeMs - syncOffsetMs_));
     });
     connect(syncedList_, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
         if (item == nullptr) return;
-        engine_.seek(item->data(Qt::UserRole).toLongLong());
+        const qint64 timeMs = item->data(Qt::UserRole).toLongLong();
+        engine_.seek(std::max<qint64>(0, timeMs - syncOffsetMs_));
     });
 
     connect(&engine_, &AudioEngine::stateChanged, this,
@@ -651,6 +660,11 @@ void FullscreenWindow::applyStyleSheet() {
         "  border-radius: 15px;"
         "  padding: 4px 14px;"
         "  font-size: 12px;"
+        "}"
+        "#fullscreenPlayerWindow QToolButton#fullscreenMuteButton,"
+        "#fullscreenPlayerWindow QToolButton#fullscreenExitButton {"
+        "  padding: 0;"
+        "  border-radius: 16px;"
         "}"
         "#fullscreenPlayerWindow QSlider::groove:horizontal {"
         "  height: 5px;"
@@ -804,11 +818,46 @@ void FullscreenWindow::updateTrackLabels() {
     }
 }
 
+void FullscreenWindow::setSyncOffsetMs(qint64 offsetMs) {
+    if (syncOffsetMs_ == offsetMs) return;
+    syncOffsetMs_ = offsetMs;
+    if (!syncedLines_.isEmpty()) setPositionMs(lastPositionMs_);
+}
+
+qint64 FullscreenWindow::syncOffsetMs() const {
+    return syncOffsetMs_;
+}
+
+void FullscreenWindow::showLyricsContextMenu(const QPoint& pos) {
+    QMenu menu(syncedList_);
+    const QString signedOffset =
+        (syncOffsetMs_ > 0 ? QStringLiteral("+") : QString()) +
+        QString::number(syncOffsetMs_);
+    QAction* info = menu.addAction(
+        tr("Смещение текста: %1 мс").arg(signedOffset));
+    info->setEnabled(false);
+
+    QAction* earlier = menu.addAction(tr("Текст раньше на 0,5 с"));
+    QAction* later = menu.addAction(tr("Текст позже на 0,5 с"));
+    QAction* reset = menu.addAction(tr("Сбросить смещение текста"));
+    reset->setEnabled(syncOffsetMs_ != 0);
+
+    QAction* chosen = menu.exec(syncedList_->viewport()->mapToGlobal(pos));
+    if (chosen == earlier) {
+        emit syncOffsetAdjustRequested(lyrics_sync::kStepMs);
+    } else if (chosen == later) {
+        emit syncOffsetAdjustRequested(-lyrics_sync::kStepMs);
+    } else if (chosen == reset) {
+        emit syncOffsetResetRequested();
+    }
+}
+
 void FullscreenWindow::setPositionMs(qint64 positionMs) {
     lastPositionMs_ = positionMs;
     if (syncedLines_.isEmpty()) return;
 
-    const int nextIndex = activeLrcLineIndex(syncedLines_, positionMs);
+    const int nextIndex =
+        activeLrcLineIndex(syncedLines_, positionMs + syncOffsetMs_);
     if (nextIndex == activeLine_) return;
 
     if (activeLine_ >= 0 && activeLine_ < syncedList_->count()) {
@@ -986,10 +1035,13 @@ void FullscreenWindow::refreshVolumeUi(int value) {
     const QSignalBlocker sliderBlocker(volumeSlider_);
     const QSignalBlocker muteBlocker(muteBtn_);
     volumeSlider_->setValue(value);
-    const bool muted = (value == 0);
+    const bool muted = (value <= 0);
     muted_ = muted;
+    if (!muted) volumeBeforeMute_ = value;
     muteBtn_->setChecked(muted);
-    muteBtn_->setText(muted ? QStringLiteral("🔇") : QStringLiteral("🔊"));
+    muteBtn_->setIcon(makeTransportIcon(
+        muted ? TransportIcon::VolumeMuted : TransportIcon::Volume,
+        QColor(255, 255, 255)));
     const QString tip = tr("Громкость: %1%").arg(value);
     volumeSlider_->setToolTip(tip);
     muteBtn_->setToolTip(tip);

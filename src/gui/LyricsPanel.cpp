@@ -1,5 +1,7 @@
 #include "gui/LyricsPanel.hpp"
 
+#include "lyrics/LyricsSync.hpp"
+
 #include <QAbstractItemView>
 #include <QAction>
 #include <QBrush>
@@ -16,6 +18,7 @@
 #include <QTextEdit>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <functional>
 
 namespace {
@@ -39,19 +42,43 @@ protected:
     }
 };
 
-// QListWidget для LRC-строк с таким же пунктом «Свернуть» в контекстном меню.
+// QListWidget для LRC-строк с пунктами «Свернуть» и коррекции смещения.
 class LyricsListWidget : public QListWidget {
 public:
     explicit LyricsListWidget(QWidget* parent = nullptr) : QListWidget(parent) {}
 
     std::function<void()> onCollapse;
+    std::function<void(qint64)> onAdjustOffset;
+    std::function<void()> onResetOffset;
+    std::function<qint64()> currentOffsetMs;
 
 protected:
     void contextMenuEvent(QContextMenuEvent* event) override {
         QMenu menu(this);
+        const qint64 offset = currentOffsetMs ? currentOffsetMs() : 0;
+        const QString signedOffset =
+            (offset > 0 ? QStringLiteral("+") : QString()) + QString::number(offset);
+        QAction* info = menu.addAction(
+            tr("Смещение текста: %1 мс").arg(signedOffset));
+        info->setEnabled(false);
+
+        QAction* earlier = menu.addAction(tr("Текст раньше на 0,5 с"));
+        QAction* later = menu.addAction(tr("Текст позже на 0,5 с"));
+        QAction* reset = menu.addAction(tr("Сбросить смещение текста"));
+        reset->setEnabled(offset != 0);
+
+        menu.addSeparator();
         QAction* collapse = menu.addAction(tr("Свернуть"));
-        if (menu.exec(event->globalPos()) == collapse && onCollapse) {
+
+        QAction* chosen = menu.exec(event->globalPos());
+        if (chosen == collapse && onCollapse) {
             onCollapse();
+        } else if (chosen == earlier && onAdjustOffset) {
+            onAdjustOffset(lyrics_sync::kStepMs);
+        } else if (chosen == later && onAdjustOffset) {
+            onAdjustOffset(-lyrics_sync::kStepMs);
+        } else if (chosen == reset && onResetOffset) {
+            onResetOffset();
         }
         event->accept();
     }
@@ -73,6 +100,11 @@ LyricsPanel::LyricsPanel(QWidget* parent) : QWidget(parent) {
 
     auto* syncedList = new LyricsListWidget(stack_);
     syncedList->onCollapse = [this] { emit collapseRequested(); };
+    syncedList->currentOffsetMs = [this] { return syncOffsetMs_; };
+    syncedList->onAdjustOffset = [this](qint64 deltaMs) {
+        emit syncOffsetAdjustRequested(deltaMs);
+    };
+    syncedList->onResetOffset = [this] { emit syncOffsetResetRequested(); };
     syncedList_ = syncedList;
     syncedList_->setObjectName(QStringLiteral("syncedLyricsList"));
     syncedList_->setWordWrap(true);
@@ -85,11 +117,13 @@ LyricsPanel::LyricsPanel(QWidget* parent) : QWidget(parent) {
 
     connect(syncedList_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
         if (item == nullptr) return;
-        emit seekRequested(item->data(Qt::UserRole).toLongLong());
+        const qint64 timeMs = item->data(Qt::UserRole).toLongLong();
+        emit seekRequested(std::max<qint64>(0, timeMs - syncOffsetMs_));
     });
     connect(syncedList_, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
         if (item == nullptr) return;
-        emit seekRequested(item->data(Qt::UserRole).toLongLong());
+        const qint64 timeMs = item->data(Qt::UserRole).toLongLong();
+        emit seekRequested(std::max<qint64>(0, timeMs - syncOffsetMs_));
     });
 
     stack_->addWidget(text_);
@@ -121,11 +155,22 @@ void LyricsPanel::clear() {
     updateDisplay();
 }
 
+void LyricsPanel::setSyncOffsetMs(qint64 offsetMs) {
+    if (syncOffsetMs_ == offsetMs) return;
+    syncOffsetMs_ = offsetMs;
+    if (!syncedLines_.isEmpty()) setPositionMs(lastPositionMs_);
+}
+
+qint64 LyricsPanel::syncOffsetMs() const {
+    return syncOffsetMs_;
+}
+
 void LyricsPanel::setPositionMs(qint64 positionMs) {
     lastPositionMs_ = positionMs;
     if (syncedLines_.isEmpty()) return;
 
-    const int nextIndex = activeLrcLineIndex(syncedLines_, positionMs);
+    const int nextIndex =
+        activeLrcLineIndex(syncedLines_, positionMs + syncOffsetMs_);
     if (nextIndex == activeLine_) return;
 
     applyLineStyle(activeLine_, false);

@@ -5,9 +5,9 @@
 // Не зависит от AudioEngine/Qt Multimedia: App соединяет сигналы движка со
 // слотами трекера, поэтому трекер можно тестировать без QMediaPlayer.
 //
-// Одна сессия = одно событие в ListeningStats. Смена трека, конец файла и
-// выход из приложения вызывают flush(); короткие сессии (меньше порога)
-// не записываются.
+// Одна сессия = одна строка события в ListeningStats: прогресс обновляется
+// по ходу воспроизведения (статистика видит частично прослушанный трек),
+// а смена трека, конец файла и выход из приложения фиксируют итог.
 // ============================================================================
 
 #include "library/Track.hpp"
@@ -32,7 +32,7 @@ public slots:
     void discard();   // сбросить без записи (стоп до порога)
 
 private:
-    qint64 recordThresholdMs() const;
+    void persistSession();
     void resetSession();
     void beginSessionIfNeeded();
 
@@ -43,4 +43,5 @@ private:
     qint64 listenedMs_ = 0;
     qint64 lastPositionMs_ = -1;
     qint64 sessionStartMs_ = 0;
+    qint64 playId_ = -1;
 };

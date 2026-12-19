@@ -55,6 +55,7 @@ class TestListeningStats : public QObject {
 private slots:
     void emptyDatabase();
     void recordsEventsAndEmitsSignal();
+    void partialPlayIsUpdatedInPlace();
     void artistsSortedByTotalTime();
     void tracksSortedByPlayCount();
     void recentlyPlayedByLastTime();
@@ -115,6 +116,34 @@ void TestListeningStats::recordsEventsAndEmitsSignal() {
     QCOMPARE(spy.count(), 1);
     QCOMPARE(stats.totalPlays(ListeningStats::Period::AllTime), 1);
     QCOMPARE(stats.totalListeningMs(ListeningStats::Period::AllTime), qint64(42'000));
+}
+
+void TestListeningStats::partialPlayIsUpdatedInPlace() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    ListeningStats stats(pathFromDb(dbPath(dir)));
+    QVERIFY(stats.isReady());
+
+    const Track track = makeTrack(QStringLiteral("/music/partial.mp3"),
+                                  QStringLiteral("Artist"), QStringLiteral("Partial"));
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 id = stats.insertPlay(track, 10'000, now);
+    QVERIFY(id > 0);
+    QCOMPARE(stats.totalPlays(ListeningStats::Period::AllTime), 1);
+    QCOMPARE(stats.totalListeningMs(ListeningStats::Period::AllTime), qint64(10'000));
+
+    QSignalSpy spy(&stats, &ListeningStats::statsChanged);
+    QVERIFY(stats.updatePlay(id, track, 170'000));
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(stats.totalPlays(ListeningStats::Period::AllTime), 1);
+    QCOMPARE(stats.totalListeningMs(ListeningStats::Period::AllTime), qint64(170'000));
+    const auto tracks = stats.topTracks(ListeningStats::Period::AllTime, 10);
+    QCOMPARE(tracks.size(), 1);
+    QCOMPARE(tracks.at(0).completedCount, 1);
+
+    QVERIFY(stats.removePlay(id));
+    QCOMPARE(stats.totalPlays(ListeningStats::Period::AllTime), 0);
+    QCOMPARE(stats.totalListeningMs(ListeningStats::Period::AllTime), qint64(0));
 }
 
 void TestListeningStats::artistsSortedByTotalTime() {

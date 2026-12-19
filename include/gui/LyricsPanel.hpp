@@ -21,12 +21,18 @@ public:
     void showLyrics(const LyricsResult& result);
     void clear();
 
+    // Смещение синхронизации: >0 — строки подсвечиваются раньше, <0 — позже.
+    void setSyncOffsetMs(qint64 offsetMs);
+    qint64 syncOffsetMs() const;
+
 public slots:
     void setPositionMs(qint64 positionMs);
 
 signals:
     void collapseRequested();
     void seekRequested(qint64 positionMs);
+    void syncOffsetAdjustRequested(qint64 deltaMs);
+    void syncOffsetResetRequested();
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -45,4 +51,5 @@ private:
     QVector<LrcLine> syncedLines_;
     int activeLine_ = -1;
     qint64 lastPositionMs_ = 0;
+    qint64 syncOffsetMs_ = 0;
 };

@@ -10,6 +10,7 @@
 #include <QEvent>
 #include <QFileDialog>
 #include <QFont>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QIcon>
@@ -40,6 +41,18 @@ constexpr auto kViewModeKey = "library/viewMode";
 constexpr int kAlbumCoverSize = 168;
 constexpr int kAlbumHeaderCoverSize = 64;
 constexpr int kAlbumKeyRole = Qt::UserRole + 2;
+
+// Ширина секции шапки таблицы: текст заголовка + padding из QSS
+// (8 px с каждой стороны) + место под стрелку сортировки и небольшой запас.
+int headerSectionWidth(const QTableView* view, int column, int minimum) {
+    const QHeaderView* header = view->horizontalHeader();
+    const QString title = view->model() != nullptr
+        ? view->model()->headerData(column, Qt::Horizontal, Qt::DisplayRole).toString()
+        : QString();
+    const QFontMetrics metrics(header->font());
+    const int needed = metrics.horizontalAdvance(title) + 16 + 18 + 4;
+    return std::max(minimum, needed);
+}
 
 QPixmap makeAlbumPlaceholder(int size = kAlbumCoverSize) {
     QPixmap pixmap(size, size);
@@ -235,10 +248,19 @@ LibraryPanel::LibraryPanel(MusicLibrary& library, QWidget* parent)
     viewModeCombo_->addItem(tr("Альбомы"));
     viewModeCombo_->setToolTip(tr("Вид каталога"));
 
+    statsButton_ = new QPushButton(tr("Статистика"), this);
+    statsButton_->setObjectName(QStringLiteral("libraryStatsButton"));
+    statsButton_->setToolTip(tr("Статистика прослушиваний"));
+
     auto* top = new QHBoxLayout;
     top->setSpacing(6);
     top->addWidget(search_, 1);
     top->addWidget(viewModeCombo_);
+    top->addWidget(statsButton_);
+    updateTopControlWidths();
+
+    connect(statsButton_, &QPushButton::clicked, this,
+            &LibraryPanel::statisticsRequested);
 
     model_ = new LibraryModel(library_, this);
     proxy_ = new AlbumSortProxyModel(this);
@@ -269,9 +291,7 @@ LibraryPanel::LibraryPanel(MusicLibrary& library, QWidget* parent)
     header->setSectionResizeMode(2, QHeaderView::Interactive);
     header->setSectionResizeMode(3, QHeaderView::Interactive);
     header->setSectionResizeMode(4, QHeaderView::Interactive);
-    header->resizeSection(2, 110);
-    header->resizeSection(3, 100);
-    header->resizeSection(4, 64);
+    updateColumnWidths();
 
     albumsView_ = new QListWidget(this);
     albumsView_->setObjectName(QStringLiteral("libraryAlbumsView"));
@@ -345,9 +365,7 @@ LibraryPanel::LibraryPanel(MusicLibrary& library, QWidget* parent)
     albumTableHeader->setSectionResizeMode(2, QHeaderView::Interactive);
     albumTableHeader->setSectionResizeMode(3, QHeaderView::Interactive);
     albumTableHeader->setSectionResizeMode(4, QHeaderView::Interactive);
-    albumTableHeader->resizeSection(2, 110);
-    albumTableHeader->resizeSection(3, 100);
-    albumTableHeader->resizeSection(4, 64);
+    updateColumnWidths();
 
     auto* albumPageLayout = new QVBoxLayout(albumPage_);
     albumPageLayout->setContentsMargins(0, 0, 0, 0);
@@ -482,16 +500,40 @@ LibraryPanel::LibraryPanel(MusicLibrary& library, QWidget* parent)
     rebuildAlbums();
 }
 
+void LibraryPanel::updateTopControlWidths() {
+    if (viewModeCombo_ == nullptr || statsButton_ == nullptr) return;
+    viewModeCombo_->setMinimumWidth(0);
+    statsButton_->setMinimumWidth(0);
+    const int width =
+        std::max(viewModeCombo_->sizeHint().width(), statsButton_->sizeHint().width());
+    viewModeCombo_->setFixedWidth(width);
+    statsButton_->setFixedWidth(width);
+}
+
+void LibraryPanel::updateColumnWidths() {
+    for (QTableView* table : {view_, albumTracksView_}) {
+        if (table == nullptr) continue;
+        QHeaderView* header = table->horizontalHeader();
+        header->resizeSection(2, headerSectionWidth(table, 2, 120));
+        header->resizeSection(3, headerSectionWidth(table, 3, 100));
+        header->resizeSection(4, headerSectionWidth(table, 4, 120));
+    }
+}
+
 void LibraryPanel::changeEvent(QEvent* event) {
     if (event->type() == QEvent::LanguageChange) {
         search_->setPlaceholderText(tr("Поиск по названию…"));
         viewModeCombo_->setItemText(0, tr("Все треки"));
         viewModeCombo_->setItemText(1, tr("Альбомы"));
         viewModeCombo_->setToolTip(tr("Вид каталога"));
+        statsButton_->setText(tr("Статистика"));
+        statsButton_->setToolTip(tr("Статистика прослушиваний"));
+        updateTopControlWidths();
         albumPlayButton_->setText(tr("Играть"));
         albumBackButton_->setText(tr("К альбомам"));
         model_->refreshHeaders();
         albumTracksModel_->refreshHeaders();
+        updateColumnWidths();
         rebuildAlbums();
         if (!hasCustomFolder_) {
             if (library_.tracks().empty()) {

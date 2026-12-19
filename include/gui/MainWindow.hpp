@@ -89,6 +89,10 @@ private:
     void syncAdaptiveThemeState();
     void refreshAdaptiveCover();
 
+    void setLyricsSyncOffset(int offsetMs);
+    void adjustLyricsSyncOffset(int deltaMs);
+    void updateLyricsSyncActions();
+
     AudioEngine& engine_;
     MusicLibrary& library_;
     Playlist& playlist_;
@@ -138,6 +142,14 @@ private:
     QAction* fullscreenModeAction_ = nullptr;
     QAction* nextEffectAction_ = nullptr;
     QAction* equalizerAction_ = nullptr;
+
+    QMenu* lyricsSyncMenu_ = nullptr;
+    QAction* lyricsOffsetInfoAction_ = nullptr;
+    QAction* lyricsEarlierAction_ = nullptr;
+    QAction* lyricsLaterAction_ = nullptr;
+    QAction* lyricsOffsetDialogAction_ = nullptr;
+    QAction* lyricsResetOffsetAction_ = nullptr;
+    int lyricsSyncOffsetMs_ = 0;
 
     QMenu* personalizationMenu_ = nullptr;
     QAction* dialAction_ = nullptr;

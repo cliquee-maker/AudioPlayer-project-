@@ -17,6 +17,7 @@
 #include "gui/PlaylistsPanel.hpp"
 #include "gui/QueuePanel.hpp"
 #include "gui/RecommendationsPanel.hpp"
+#include "gui/StatisticsDialog.hpp"
 #include "gui/ThemeManager.hpp"
 #include "gui/TransportIcons.hpp"
 #include "gui/Visualizer.hpp"
@@ -35,10 +36,12 @@
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDataStream>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetrics>
+#include <QHeaderView>
 #include <QIcon>
 #include <QImage>
 #include <QLabel>
@@ -53,6 +56,7 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QTableView>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextEdit>
 #include <QTimer>
@@ -236,8 +240,10 @@ private slots:
     void shufflePrevReturnsPreviouslyPlayedTracks();
     void shuffleNextFollowsVisibleQueueOrder();
     void shuffleAutoAdvanceStopsAtEnd();
+    void libraryStatisticsDialogShowsPeriodStats();
     void lyricsServiceUpdatesLyricsPanel();
     void syncedLyricsHighlightsAndSeeksOnClick();
+    void syncedLyricsOffsetShiftsHighlightAndSeeks();
     void musicBrainzUpdatesRecommendationsApiText();
     void musicBrainzAndListenBrainzShowSimilarAndSideProjects();
     void languageSwitchTranslatesUiAndPersists();
@@ -246,6 +252,7 @@ private slots:
     void customGradientThemeAndDialog();
     void miniModeTogglesAndRestoresMainWindow();
     void fullscreenModeAdaptiveBackdropLyricsAndToggle();
+    void columnHeadersFitAndMuteControlsSync();
     void shortcutsWorkAndIgnoreSearchInput();
 };
 
@@ -1216,6 +1223,151 @@ void GuiTest::shuffleAutoAdvanceStopsAtEnd() {
     QCOMPARE(playlist.currentIndex(), 0);
 }
 
+void GuiTest::libraryStatisticsDialogShowsPeriodStats() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QSettings().remove(QStringLiteral("library/folder"));
+
+    const QString musicDir = dir.filePath(QStringLiteral("music"));
+    QVERIFY(QDir().mkpath(musicDir));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/alpha.wav"), "Alpha", "Band A", "LP"));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/beta.wav"), "Beta", "Band B", "LP"));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/gamma.wav"), "Gamma", "Band C", "LP"));
+
+    Database db(QStringLiteral("gui-stats-dialog-db"));
+    QVERIFY(db.open(dir.filePath(QStringLiteral("library.db"))));
+    QVERIFY(db.migrate());
+    MusicLibrary library(db);
+    library.scan(pathFromDb(musicDir));
+
+    const Track* alpha = nullptr;
+    const Track* beta = nullptr;
+    const Track* gamma = nullptr;
+    for (const Track& track : library.tracks()) {
+        if (track.title == QStringLiteral("Alpha")) alpha = &track;
+        if (track.title == QStringLiteral("Beta")) beta = &track;
+        if (track.title == QStringLiteral("Gamma")) gamma = &track;
+    }
+    QVERIFY(alpha != nullptr);
+    QVERIFY(beta != nullptr);
+    QVERIFY(gamma != nullptr);
+
+    ListeningStats stats(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    QVERIFY(stats.isReady());
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    constexpr qint64 kDayMs = 24LL * 60 * 60 * 1000;
+    for (int i = 0; i < 3; ++i) {
+        stats.recordPlay(*alpha, 60'000, now - i * 60'000);  // 3 мин за неделю
+    }
+    stats.recordPlay(*beta, 120'000, now - 10 * kDayMs);       // 2 мин 10 дней назад
+    stats.recordPlay(*gamma, 15'000, now - 40 * kDayMs);       // 15 с 40 дней назад
+
+    StatisticsDialog dialog(stats, library);
+    auto* tabs = dialog.findChild<QTabWidget*>(QStringLiteral("statisticsTabs"));
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->count(), 3);
+    QCOMPARE(tabs->tabText(0), QStringLiteral("Неделя"));
+    QCOMPARE(tabs->tabText(1), QStringLiteral("Месяц"));
+    QCOMPARE(tabs->tabText(2), QStringLiteral("Год"));
+
+    auto* weekPage = dialog.findChild<QWidget*>(QStringLiteral("statisticsWeekPage"));
+    auto* monthPage = dialog.findChild<QWidget*>(QStringLiteral("statisticsMonthPage"));
+    auto* yearPage = dialog.findChild<QWidget*>(QStringLiteral("statisticsYearPage"));
+    QVERIFY(weekPage != nullptr);
+    QVERIFY(monthPage != nullptr);
+    QVERIFY(yearPage != nullptr);
+
+    auto* weekTotal = weekPage->findChild<QLabel*>(QStringLiteral("statsTotalTimeLabel"));
+    auto* weekTracks = weekPage->findChild<QListWidget*>(QStringLiteral("statsTopTracksList"));
+    auto* weekArtists = weekPage->findChild<QListWidget*>(QStringLiteral("statsTopArtistsList"));
+    QVERIFY(weekTotal != nullptr);
+    QVERIFY(weekTracks != nullptr);
+    QVERIFY(weekArtists != nullptr);
+    QVERIFY(weekTotal->text().contains(QStringLiteral("3 мин")));
+    QCOMPARE(weekTracks->count(), 1);
+    QVERIFY(weekTracks->item(0)->text().contains(QStringLiteral("Alpha — Band A")));
+    QCOMPARE(weekArtists->count(), 1);
+    QVERIFY(weekArtists->item(0)->text().contains(QStringLiteral("Band A")));
+
+    auto* monthTotal = monthPage->findChild<QLabel*>(QStringLiteral("statsTotalTimeLabel"));
+    auto* monthTracks = monthPage->findChild<QListWidget*>(QStringLiteral("statsTopTracksList"));
+    auto* monthArtists = monthPage->findChild<QListWidget*>(QStringLiteral("statsTopArtistsList"));
+    QVERIFY(monthTotal != nullptr);
+    QVERIFY(monthTracks != nullptr);
+    QVERIFY(monthArtists != nullptr);
+    QVERIFY(monthTotal->text().contains(QStringLiteral("5 мин")));
+    QCOMPARE(monthTracks->count(), 2);
+    QVERIFY(monthTracks->item(0)->text().contains(QStringLiteral("Alpha — Band A")));
+    QVERIFY(monthTracks->item(1)->text().contains(QStringLiteral("Beta — Band B")));
+    QCOMPARE(monthArtists->count(), 2);
+    QVERIFY(monthArtists->item(0)->text().contains(QStringLiteral("Band A")));
+    QVERIFY(monthArtists->item(1)->text().contains(QStringLiteral("Band B")));
+
+    // За год попадает как минимум всё, что было за месяц.
+    auto* yearTracks = yearPage->findChild<QListWidget*>(QStringLiteral("statsTopTracksList"));
+    auto* yearArtists = yearPage->findChild<QListWidget*>(QStringLiteral("statsTopArtistsList"));
+    QVERIFY(yearTracks != nullptr);
+    QVERIFY(yearArtists != nullptr);
+    QVERIFY(yearTracks->count() >= 2);
+    QVERIFY(yearTracks->item(0)->text().contains(QStringLiteral("Alpha — Band A")));
+    QVERIFY(yearArtists->item(0)->text().contains(QStringLiteral("Band A")));
+
+    // Кнопка «Статистика» в шапке каталога: того же размера, что и выпадающий список.
+    LibraryPanel panel(library);
+    panel.resize(800, 400);
+    panel.show();
+    QCoreApplication::processEvents();
+    auto* statsButton = panel.findChild<QPushButton*>(QStringLiteral("libraryStatsButton"));
+    auto* viewCombo = panel.findChild<QComboBox*>(QStringLiteral("catalogViewModeCombo"));
+    QVERIFY(statsButton != nullptr);
+    QVERIFY(viewCombo != nullptr);
+    QCOMPARE(statsButton->text(), QStringLiteral("Статистика"));
+    QCOMPARE(statsButton->width(), viewCombo->width());
+    QCOMPARE(statsButton->height(), viewCombo->height());
+    QSignalSpy statsSpy(&panel, &LibraryPanel::statisticsRequested);
+    statsButton->click();
+    QCOMPARE(statsSpy.count(), 1);
+
+    // Если трека нет в библиотеке, показываем имя файла без расширения.
+    ListeningStats outsideStats(
+        pathFromDb(dir.filePath(QStringLiteral("stats-outside.db"))));
+    QVERIFY(outsideStats.isReady());
+    Track outsideTrack;
+    outsideTrack.path = pathFromDb(QStringLiteral("/music/9mice - ALASKA.mp3"));
+    outsideTrack.title = QStringLiteral("ALASKA");
+    outsideTrack.artist = QStringLiteral("9mice");
+    outsideTrack.durationMs = 180'000;
+    outsideStats.recordPlay(outsideTrack, 60'000);
+    StatisticsDialog outsideDialog(outsideStats, library);
+    auto* outsidePage =
+        outsideDialog.findChild<QWidget*>(QStringLiteral("statisticsWeekPage"));
+    QVERIFY(outsidePage != nullptr);
+    auto* outsideTracks =
+        outsidePage->findChild<QListWidget*>(QStringLiteral("statsTopTracksList"));
+    QVERIFY(outsideTracks != nullptr);
+    QCOMPARE(outsideTracks->count(), 1);
+    QVERIFY(outsideTracks->item(0)->text().contains(QStringLiteral("9mice - ALASKA")));
+    QVERIFY(!outsideTracks->item(0)->text().contains(QStringLiteral(".mp3")));
+
+    // MainWindow по нажатию открывает диалог статистики.
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    MainWindow window(engine, library, queue, store, stats);
+    auto* windowStatsButton =
+        window.findChild<QPushButton*>(QStringLiteral("libraryStatsButton"));
+    QVERIFY(windowStatsButton != nullptr);
+    bool dialogOpened = false;
+    QTimer::singleShot(0, [&dialogOpened] {
+        if (auto* modal = qobject_cast<StatisticsDialog*>(QApplication::activeModalWidget())) {
+            dialogOpened = true;
+            modal->reject();
+        }
+    });
+    windowStatsButton->click();
+    QVERIFY(dialogOpened);
+}
+
 void GuiTest::lyricsServiceUpdatesLyricsPanel() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -1301,6 +1453,81 @@ void GuiTest::syncedLyricsHighlightsAndSeeksOnClick() {
     emit syncedList->itemClicked(syncedList->item(2));
     QCOMPARE(seekSpy.count(), 1);
     QCOMPARE(seekSpy.at(0).at(0).toLongLong(), qint64(20000));
+}
+
+void GuiTest::syncedLyricsOffsetShiftsHighlightAndSeeks() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString file = writeAudioFile(dir, QStringLiteral("synced-offset.mp3"));
+    QVERIFY(!file.isEmpty());
+
+    // Смещение из QSettings должно примениться к панели при создании окна.
+    QSettings().setValue(QStringLiteral("lyrics/syncOffsetMs"), 500);
+
+    LyricsService lyrics(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    lyrics.client().setHttpHandler([](const QUrl&, int, auto done) {
+        HttpReply reply;
+        reply.status = 200;
+        reply.body = QByteArrayLiteral(
+            R"({"id":10,"plainLyrics":"First\nSecond\nThird","syncedLyrics":"[00:05.00] First\n[00:12.50] Second\n[00:20.00] Third"})");
+        QTimer::singleShot(0, [done = std::move(done), reply]() { done(reply); });
+    });
+
+    MusicLibrary library;
+    Playlist queue;
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats(pathFromDb(dir.filePath(QStringLiteral("stats.db"))));
+    MainWindow window(engine, library, queue, store, stats, &lyrics, nullptr);
+
+    auto* lyricsPanel = window.findChild<LyricsPanel*>();
+    auto* syncedList = window.findChild<QListWidget*>(QStringLiteral("syncedLyricsList"));
+    QVERIFY(lyricsPanel != nullptr);
+    QVERIFY(syncedList != nullptr);
+    QCOMPARE(lyricsPanel->syncOffsetMs(), qint64(500));
+
+    Track track = makeTrackFromFile(file);
+    track.title = QStringLiteral("Synced offset");
+    track.artist = QStringLiteral("Artist");
+    track.durationMs = 180'000;
+    queue.add(track);
+    queue.setCurrentIndex(0);
+    QTRY_COMPARE(syncedList->count(), 3);
+
+    // Смещение +500 мс: строка «Second» (12,5 с) активна уже на 12,0 с трека.
+    lyricsPanel->setPositionMs(12000);
+    QVERIFY(!syncedList->item(0)->font().bold());
+    QVERIFY(syncedList->item(1)->font().bold());
+    QVERIFY(!syncedList->item(2)->font().bold());
+
+    // Клик по строке перематывает с учётом смещения: 20 000 - 500 = 19 500.
+    QSignalSpy seekSpy(lyricsPanel, &LyricsPanel::seekRequested);
+    emit syncedList->itemClicked(syncedList->item(2));
+    QCOMPARE(seekSpy.count(), 1);
+    QCOMPARE(seekSpy.at(0).at(0).toLongLong(), qint64(19500));
+
+    auto* earlier = window.findChild<QAction*>(QStringLiteral("lyricsEarlierAction"));
+    auto* reset = window.findChild<QAction*>(QStringLiteral("lyricsResetOffsetAction"));
+    QVERIFY(earlier != nullptr);
+    QVERIFY(reset != nullptr);
+    QVERIFY(reset->isEnabled());
+
+    earlier->trigger();
+    QCOMPARE(lyricsPanel->syncOffsetMs(), qint64(1000));
+    QCOMPARE(QSettings().value(QStringLiteral("lyrics/syncOffsetMs")).toInt(), 1000);
+
+    reset->trigger();
+    QCOMPARE(lyricsPanel->syncOffsetMs(), qint64(0));
+    QCOMPARE(QSettings().value(QStringLiteral("lyrics/syncOffsetMs")).toInt(), 0);
+    QVERIFY(!reset->isEnabled());
+
+    // Без смещения клик ведёт точно к метке строки.
+    seekSpy.clear();
+    emit syncedList->itemClicked(syncedList->item(2));
+    QCOMPARE(seekSpy.count(), 1);
+    QCOMPARE(seekSpy.at(0).at(0).toLongLong(), qint64(20000));
+
+    QSettings().remove(QStringLiteral("lyrics/syncOffsetMs"));
 }
 
 void GuiTest::musicBrainzUpdatesRecommendationsApiText() {
@@ -2004,6 +2231,154 @@ void GuiTest::fullscreenModeAdaptiveBackdropLyricsAndToggle() {
     QVERIFY(window.isVisible());
     QVERIFY(!fs->isVisible());
 
+    QSettings().clear();
+}
+
+void GuiTest::columnHeadersFitAndMuteControlsSync() {
+    QSettings().clear();
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString musicDir = dir.filePath(QStringLiteral("music"));
+    QVERIFY(QDir().mkpath(musicDir));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/alpha.wav"),
+                           "Alpha", "Band A", "LP"));
+    QVERIFY(writeTaggedWav(musicDir + QStringLiteral("/beta.wav"),
+                           "Beta", "Band B", "LP"));
+
+    Database db(QStringLiteral("gui-columns-mute-test-db"));
+    QVERIFY(db.open(dir.filePath(QStringLiteral("library.db"))));
+    QVERIFY(db.migrate());
+    MusicLibrary library(db);
+    library.scan(pathFromDb(musicDir));
+    QCOMPARE(static_cast<int>(library.tracks().size()), 2);
+
+    Playlist queue;
+    queue.add(library.tracks().front());
+    queue.setCurrentIndex(0);
+    PlaylistStore store;
+    AudioEngine engine;
+    ListeningStats stats;
+
+    MainWindow window(engine, library, queue, store, stats);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    // Шапки таблиц: «Исполнитель», «Альбом» и «Длительность» не обрезаются.
+    auto* libraryPanel = window.findChild<LibraryPanel*>();
+    QVERIFY(libraryPanel != nullptr);
+    const QList<QString> viewNames = {
+        QStringLiteral("libraryTracksView"),
+        QStringLiteral("libraryAlbumTracksView"),
+    };
+    for (const QString& viewName : viewNames) {
+        auto* view = libraryPanel->findChild<QTableView*>(viewName);
+        QVERIFY2(view != nullptr, qPrintable(viewName));
+        QHeaderView* header = view->horizontalHeader();
+        for (int column : {2, 3, 4}) {
+            const QString title =
+                view->model()->headerData(column, Qt::Horizontal).toString();
+            const int textWidth = QFontMetrics(header->font()).horizontalAdvance(title);
+            QVERIFY2(header->sectionSize(column) >= textWidth + 16,
+                     qPrintable(title));
+        }
+    }
+
+    // Клик по значку громкости в главном окне приглушает и возвращает звук,
+    // а пункт меню «Приглушить звук» синхронизирует своё состояние.
+    auto* control = window.findChild<ControlPanel*>();
+    QVERIFY(control != nullptr);
+    auto* volumeIcon = control->findChild<QLabel*>(QStringLiteral("volumeIcon"));
+    auto* volumeSlider = control->findChild<QSlider*>(QStringLiteral("volumeSlider"));
+    auto* muteAction = window.findChild<QAction*>(QStringLiteral("muteAction"));
+    QVERIFY(volumeIcon != nullptr);
+    QVERIFY(volumeSlider != nullptr);
+    QVERIFY(muteAction != nullptr);
+
+    volumeSlider->setValue(60);
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 60);
+    QVERIFY(!control->isMuted());
+    QVERIFY(!muteAction->isChecked());
+
+    QTest::mouseClick(volumeIcon, Qt::LeftButton, Qt::NoModifier,
+                      volumeIcon->rect().center());
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 0);
+    QVERIFY(control->isMuted());
+    QVERIFY(muteAction->isChecked());
+
+    QTest::mouseClick(volumeIcon, Qt::LeftButton, Qt::NoModifier,
+                      volumeIcon->rect().center());
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 60);
+    QVERIFY(!control->isMuted());
+    QVERIFY(!muteAction->isChecked());
+
+    muteAction->trigger();
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 0);
+    QVERIFY(control->isMuted());
+    QVERIFY(muteAction->isChecked());
+    muteAction->trigger();
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 60);
+    QVERIFY(!muteAction->isChecked());
+
+    // Ноль на ползунке тоже включает состояние «приглушено», клик по иконке
+    // возвращает последнюю ненулевую громкость.
+    volumeSlider->setValue(0);
+    QApplication::processEvents();
+    QVERIFY(control->isMuted());
+    QVERIFY(muteAction->isChecked());
+    QTest::mouseClick(volumeIcon, Qt::LeftButton, Qt::NoModifier,
+                      volumeIcon->rect().center());
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 60);
+    QVERIFY(!muteAction->isChecked());
+
+    // Полноэкранная кнопка — векторный значок, а не emoji-текст, и тоже
+    // переключает приглушение с синхронизацией главного окна.
+    auto* fullscreenAction =
+        window.findChild<QAction*>(QStringLiteral("fullscreenModeAction"));
+    QVERIFY(fullscreenAction != nullptr);
+    fullscreenAction->trigger();
+    QApplication::processEvents();
+    FullscreenWindow* fs = nullptr;
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* candidate = qobject_cast<FullscreenWindow*>(w)) {
+            fs = candidate;
+            break;
+        }
+    }
+    QVERIFY(fs != nullptr);
+    auto* muteBtn =
+        fs->findChild<QToolButton*>(QStringLiteral("fullscreenMuteButton"));
+    QVERIFY(muteBtn != nullptr);
+    QVERIFY(muteBtn->text().isEmpty());
+    QVERIFY(!muteBtn->icon().isNull());
+    const QImage normalIcon =
+        muteBtn->icon().pixmap(QSize(20, 20)).toImage();
+    QVERIFY(!normalIcon.isNull());
+
+    muteBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 0);
+    QVERIFY(muteBtn->isChecked());
+    QVERIFY(control->isMuted());
+    QVERIFY(muteAction->isChecked());
+    QVERIFY(muteBtn->icon().pixmap(QSize(20, 20)).toImage() != normalIcon);
+
+    muteBtn->click();
+    QApplication::processEvents();
+    QCOMPARE(qRound(engine.volume()), 60);
+    QVERIFY(!control->isMuted());
+    QVERIFY(!muteAction->isChecked());
+    QCOMPARE(muteBtn->icon().pixmap(QSize(20, 20)).toImage(), normalIcon);
+
+    QTest::keyClick(fs, Qt::Key_Escape);
+    QApplication::processEvents();
+    QVERIFY(window.isVisible());
+    QVERIFY(!fs->isVisible());
     QSettings().clear();
 }
 

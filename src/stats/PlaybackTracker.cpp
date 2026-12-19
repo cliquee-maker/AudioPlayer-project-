@@ -12,8 +12,6 @@ namespace {
 // значения считаем перемоткой и не добавляем к прослушанному времени.
 constexpr qint64 kMaxPositionDeltaMs = 2000;
 
-constexpr qint64 kMinListenMs = 30'000;
-
 }  // namespace
 
 PlaybackTracker::PlaybackTracker(ListeningStats& stats, QObject* parent)
@@ -63,6 +61,7 @@ void PlaybackTracker::onPositionChanged(qint64 posMs) {
     const qint64 delta = posMs - lastPositionMs_;
     if (delta > 0 && delta <= kMaxPositionDeltaMs) {
         listenedMs_ += delta;
+        persistSession();
     }
     lastPositionMs_ = posMs;
 }
@@ -87,25 +86,31 @@ void PlaybackTracker::onMediaFinished() {
 }
 
 void PlaybackTracker::flush() {
-    if (hasTrack_ && listenedMs_ > 0 && listenedMs_ >= recordThresholdMs()) {
-        stats_.recordPlay(currentTrack_, listenedMs_, sessionStartMs_);
+    if (hasTrack_ && listenedMs_ > 0) {
+        persistSession();
     }
     resetSession();
 }
 
 void PlaybackTracker::discard() {
+    if (playId_ > 0) stats_.removePlay(playId_);
     resetSession();
 }
 
-qint64 PlaybackTracker::recordThresholdMs() const {
-    if (currentTrack_.durationMs <= 0) return kMinListenMs;
-    return std::min<qint64>(kMinListenMs, currentTrack_.durationMs / 2);
+void PlaybackTracker::persistSession() {
+    if (!hasTrack_ || listenedMs_ <= 0) return;
+    if (playId_ <= 0) {
+        playId_ = stats_.insertPlay(currentTrack_, listenedMs_, sessionStartMs_);
+    } else {
+        stats_.updatePlay(playId_, currentTrack_, listenedMs_);
+    }
 }
 
 void PlaybackTracker::resetSession() {
     listenedMs_ = 0;
     lastPositionMs_ = -1;
     sessionStartMs_ = QDateTime::currentMSecsSinceEpoch();
+    playId_ = -1;
 }
 
 void PlaybackTracker::beginSessionIfNeeded() {

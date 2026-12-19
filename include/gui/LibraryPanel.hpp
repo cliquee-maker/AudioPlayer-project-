@@ -39,6 +39,7 @@ signals:
     void albumActivated(const QList<int>& sourceRows);
     void albumQueued(const QList<int>& sourceRows);
     void albumPlaylistRequested(const QList<int>& sourceRows);
+    void statisticsRequested();
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -59,6 +60,8 @@ private:
     void openAlbum(const QString& key);
     void closeAlbum();
     void refreshOpenedAlbum();
+    void updateTopControlWidths();
+    void updateColumnWidths();
 
     MusicLibrary& library_;
     LibraryModel* model_;
@@ -75,6 +78,7 @@ private:
     QTableView* albumTracksView_ = nullptr;
     QStackedWidget* viewStack_;
     QComboBox* viewModeCombo_;
+    QPushButton* statsButton_ = nullptr;
     QLabel* folderLabel_;
     QLineEdit* search_;
     std::vector<AlbumEntry> albums_;
