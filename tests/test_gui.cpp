@@ -2533,6 +2533,9 @@ int main(int argc, char** argv) {
     // buffered, so an early crash would lose all test diagnostics.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::setvbuf(stderr, nullptr, _IONBF, 0);
+    // On Windows QtTest sends its plain-text log to OutputDebugString unless
+    // stderr logging is forced, so ctest would capture no test results at all.
+    qputenv("QT_FORCE_STDERR_LOGGING", "1");
     QApplication app(argc, argv);
     GuiTest test;
     return QTest::qExec(&test, argc, argv);

@@ -102,12 +102,23 @@ jobs:
         shell: pwsh
         run: |
           $log = "build/Testing/Temporary/LastTest.log"
-          $text = if (Test-Path $log) { Get-Content $log -Raw } else { "LastTest.log not found" }
-          $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text))
-          $chunkSize = 20000
+          if (Test-Path $log) {
+            $lines = Get-Content $log | Where-Object {
+              $_ -notmatch '^\[(mp3|wav|flac|ogg) @' -and
+              $_ -notmatch '^Input #0' -and
+              $_ -notmatch '^  (Metadata|Duration|Stream)' -and
+              $_ -notmatch '^    (artist|album|title|track)\s+:'
+            }
+            $text = ($lines -join "`n") + "`n"
+          } else {
+            $text = "LastTest.log not found"
+          }
+          $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+          $chunkSize = 1800
           $i = 0
-          for ($p = 0; $p -lt $b64.Length; $p += $chunkSize) {
-            $chunk = $b64.Substring($p, [Math]::Min($chunkSize, $b64.Length - $p))
-            Write-Host "::error title=LogChunk$i::$chunk"
+          for ($p = 0; $p -lt $bytes.Length; $p += $chunkSize) {
+            $len = [Math]::Min($chunkSize, $bytes.Length - $p)
+            $b64 = [Convert]::ToBase64String($bytes, $p, $len)
+            Write-Host "::error title=LogChunk$i::$b64"
             $i++
           }
