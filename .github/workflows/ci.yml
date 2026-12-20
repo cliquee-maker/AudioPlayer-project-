@@ -96,3 +96,18 @@ jobs:
             ctest --test-dir build --rerun-failed -V
             exit 1
           }
+
+      - name: Publish test diagnostics
+        if: failure()
+        shell: pwsh
+        run: |
+          $log = "build/Testing/Temporary/LastTest.log"
+          $text = if (Test-Path $log) { Get-Content $log -Raw } else { "LastTest.log not found" }
+          $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text))
+          $chunkSize = 20000
+          $i = 0
+          for ($p = 0; $p -lt $b64.Length; $p += $chunkSize) {
+            $chunk = $b64.Substring($p, [Math]::Min($chunkSize, $b64.Length - $p))
+            Write-Host "::error title=LogChunk$i::$chunk"
+            $i++
+          }

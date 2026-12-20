@@ -68,6 +68,7 @@
 #include <tag.h>
 #include <wavfile.h>
 
+#include <cstdio>
 #include <system_error>
 
 namespace {
@@ -206,7 +207,11 @@ bool writeTaggedWav(const QString& filePath, const char* title,
     file.write(QByteArray(static_cast<int>(dataSize), '\0'));
     file.close();
 
+#ifdef _WIN32
+    TagLib::RIFF::WAV::File wav(filePath.toStdWString().c_str());
+#else
     TagLib::RIFF::WAV::File wav(filePath.toUtf8().constData());
+#endif
     if (!wav.isValid() || wav.tag() == nullptr) return false;
     wav.tag()->setTitle(title);
     wav.tag()->setArtist(artist);
@@ -2468,7 +2473,11 @@ void GuiTest::playlistPanelShowsAndHydratesAlbumCovers() {
         QVERIFY(img.save(&buf, "PNG"));
     }
     {
+#ifdef _WIN32
+        TagLib::RIFF::WAV::File wav(wavPath.toStdWString().c_str());
+#else
         TagLib::RIFF::WAV::File wav(wavPath.toUtf8().constData());
+#endif
         QVERIFY(wav.isValid());
         auto* id3 = wav.ID3v2Tag();
         QVERIFY(id3 != nullptr);
@@ -2519,5 +2528,13 @@ void GuiTest::playlistPanelShowsAndHydratesAlbumCovers() {
     QVERIFY(!loaded->playlist->at(0).coverData.isEmpty());
 }
 
-QTEST_MAIN(GuiTest)
+int main(int argc, char** argv) {
+    // QtTest writes to stdout via stdio; on Windows a piped stdout is fully
+    // buffered, so an early crash would lose all test diagnostics.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+    QApplication app(argc, argv);
+    GuiTest test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "test_gui.moc"

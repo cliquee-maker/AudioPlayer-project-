@@ -49,8 +49,6 @@ private:
 };
 
 void TestMusicLibrary::initTestCase() {
-    std::setvbuf(stdout, nullptr, _IONBF, 0);
-    std::setvbuf(stderr, nullptr, _IONBF, 0);
     QCoreApplication::setOrganizationName(QStringLiteral("AudioPlayerTests"));
     QCoreApplication::setApplicationName(QStringLiteral("TestMusicLibrary"));
     // Не трогаем реальный AppDataLocation пользователя при тестах кэша обложек.
@@ -256,5 +254,13 @@ void TestMusicLibrary::readsTagsGenreAndCachesCover() {
     }
 }
 
-QTEST_GUILESS_MAIN(TestMusicLibrary)
+int main(int argc, char** argv) {
+    // QtTest writes to stdout via stdio; on Windows a piped stdout is fully
+    // buffered, so an early crash would lose all test diagnostics.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+    QCoreApplication app(argc, argv);
+    TestMusicLibrary test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "test_music_library.moc"
