@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(AudioPlayer LANGUAGES CXX)
+project(AudioPlayer VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -287,6 +287,7 @@ target_link_libraries(app PRIVATE gui library)
 target_compile_definitions(app PRIVATE
     AUDIOPLAYER_ASSETS_DIR="${AUDIOPLAYER_ASSETS_DIR}"
     AUDIOPLAYER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    AUDIOPLAYER_VERSION="${PROJECT_VERSION}"
 )
 
 if(WIN32)
