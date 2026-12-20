@@ -141,9 +141,18 @@ std::vector<std::filesystem::path> collectAudioFiles(const std::filesystem::path
 
 // APIC-кадры ID3v2 (mp3, wav): предпочитаем FrontCover, иначе первый кадр.
 QByteArray coverFromId3(TagLib::ID3v2::Tag* tag) {
-    if (tag == nullptr) return {};
+    if (tag == nullptr) {
+        qWarning() << "DIAG coverFromId3: null tag";
+        return {};
+    }
     QByteArray fallback;
     const TagLib::ID3v2::FrameList& frames = tag->frameList("APIC");
+    qWarning() << "DIAG coverFromId3: APIC frames" << frames.size()
+               << "all frames" << tag->frameList().size();
+    for (const TagLib::ID3v2::Frame* raw : tag->frameList()) {
+        if (raw == nullptr) continue;
+        qWarning() << "DIAG frame" << toQByteArray(raw->frameID()) << "size" << raw->size();
+    }
     for (const TagLib::ID3v2::Frame* raw : frames) {
         if (raw == nullptr) continue;
         // FrameFactory всегда создаёт для APIC кадр AttachedPictureFrame;
@@ -186,6 +195,10 @@ QByteArray readCover(const std::filesystem::path& path) {
     }
     if (extension == QStringLiteral(".wav")) {
         TagLib::RIFF::WAV::File file(path.c_str());
+        qWarning() << "DIAG readCover wav: extension" << extension
+                   << "valid" << file.isValid()
+                   << "hasID3v2" << file.hasID3v2Tag()
+                   << "id3" << static_cast<void*>(file.ID3v2Tag());
         return file.isValid() ? coverFromId3(file.ID3v2Tag()) : QByteArray();
     }
     if (extension == QStringLiteral(".ogg")) {

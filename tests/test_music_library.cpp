@@ -209,6 +209,14 @@ void TestMusicLibrary::readsTagsGenreAndCachesCover() {
     const QString wav = musicDir + QStringLiteral("/tagged.wav");
     QVERIFY(writeSilentWav(wav));
     QVERIFY(writeTags(wav));
+    {
+        QFile raw(wav);
+        QVERIFY(raw.open(QIODevice::ReadOnly));
+        const QByteArray bytes = raw.readAll();
+        qWarning() << "DIAG raw wav:" << bytes.size()
+                   << "ID3 " << bytes.contains("ID3 ")
+                   << "APIC" << bytes.contains("APIC");
+    }
 
     // Чистим прежние кэшированные обложки в test-mode AppDataLocation.
     QDir(Database::coversDir()).removeRecursively();
