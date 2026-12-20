@@ -113,12 +113,17 @@ jobs:
           } else {
             $text = "LastTest.log not found"
           }
-          $bytes = [Text.Encoding]::UTF8.GetBytes($text)
-          $chunkSize = 1800
-          $i = 0
-          for ($p = 0; $p -lt $bytes.Length; $p += $chunkSize) {
-            $len = [Math]::Min($chunkSize, $bytes.Length - $p)
-            $b64 = [Convert]::ToBase64String($bytes, $p, $len)
+          $chunks = @()
+          $current = "=== CHUNK 0 ===`n"
+          foreach ($line in ($text -split "`n")) {
+            if ($current.Length + $line.Length + 1 -gt 1800) {
+              $chunks += $current
+              $current = "=== CHUNK $($chunks.Count) ===`n"
+            }
+            $current += $line + "`n"
+          }
+          $chunks += $current
+          for ($i = 0; $i -lt $chunks.Count; $i++) {
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($chunks[$i]))
             Write-Host "::error title=LogChunk$i::$b64"
-            $i++
           }

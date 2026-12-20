@@ -506,8 +506,12 @@ void LibraryPanel::updateTopControlWidths() {
     statsButton_->setMinimumWidth(0);
     const int width =
         std::max(viewModeCombo_->sizeHint().width(), statsButton_->sizeHint().width());
-    viewModeCombo_->setFixedWidth(width);
-    statsButton_->setFixedWidth(width);
+    // Выравниваем и высоту: у QComboBox и QPushButton в разных стилях/на разных
+    // платформах sizeHint по высоте может отличаться на пару пикселей.
+    const int height =
+        std::max(viewModeCombo_->sizeHint().height(), statsButton_->sizeHint().height());
+    viewModeCombo_->setFixedSize(width, height);
+    statsButton_->setFixedSize(width, height);
 }
 
 void LibraryPanel::updateColumnWidths() {

@@ -145,9 +145,14 @@ QByteArray coverFromId3(TagLib::ID3v2::Tag* tag) {
     QByteArray fallback;
     const TagLib::ID3v2::FrameList& frames = tag->frameList("APIC");
     for (const TagLib::ID3v2::Frame* raw : frames) {
+        if (raw == nullptr) continue;
+        // FrameFactory всегда создаёт для APIC кадр AttachedPictureFrame;
+        // обходим dynamic_cast, который на Windows может не сработать между
+        // модулями (RTTI/импорт типов из DLL).
+        if (raw->frameID() != "APIC") continue;
         const auto* picture =
-            dynamic_cast<const TagLib::ID3v2::AttachedPictureFrame*>(raw);
-        if (picture == nullptr || picture->picture().size() == 0) continue;
+            static_cast<const TagLib::ID3v2::AttachedPictureFrame*>(raw);
+        if (picture->picture().size() == 0) continue;
         if (picture->type() == TagLib::ID3v2::AttachedPictureFrame::FrontCover) {
             return toQByteArray(picture->picture());
         }
