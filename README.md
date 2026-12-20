@@ -1,4 +1,4 @@
-# LOCAL AUDIO PLAYER
+# LOCAL AUDIO RHYTHMIC PLAYER
 
 [![CI](https://github.com/cliquee-maker/AudioPlayer-project-/actions/workflows/ci.yml/badge.svg)](https://github.com/cliquee-maker/AudioPlayer-project-/actions/workflows/ci.yml)
 
