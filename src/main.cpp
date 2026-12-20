@@ -1,10 +1,12 @@
 #include <QApplication>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStringList>
 
 #include "api/ApiCache.hpp"
 #include "api/HttpClient.hpp"
@@ -26,10 +28,31 @@
 
 #include <filesystem>
 
+namespace {
+// В релизной сборке assets лежат рядом с исполняемым файлом; при запуске из
+// дерева сборки ищем их относительно рабочего каталога, а путь к исходникам
+// используем только как запасной вариант для разработки.
+QString resolveMusicDir() {
+    const QStringList candidates = {
+        QDir(QCoreApplication::applicationDirPath())
+            .filePath(QStringLiteral("assets/music")),
+        QDir::current().filePath(QStringLiteral("assets/music")),
+        QStringLiteral(AUDIOPLAYER_ASSETS_DIR "/music"),
+    };
+    for (const QString& dir : candidates) {
+        if (QFileInfo(dir).isDir()) {
+            return dir;
+        }
+    }
+    return candidates.constLast();
+}
+}  // namespace
+
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("AudioPlayer"));
     app.setApplicationName(QStringLiteral("LOCAL AUDIO PLAYER"));
+    app.setApplicationVersion(QStringLiteral(AUDIOPLAYER_VERSION));
     AppTranslator::apply(
         QSettings().value(QStringLiteral("personalization/language"), QStringLiteral("ru"))
             .toString());
@@ -96,7 +119,7 @@ int main(int argc, char* argv[]) {
                          }
                      });
 
-    library.scan(AUDIOPLAYER_ASSETS_DIR "/music");
+    library.scan(std::filesystem::u8path(resolveMusicDir().toStdString()));
 
     LyricsService lyricsService;
     HttpClient mbHttp;

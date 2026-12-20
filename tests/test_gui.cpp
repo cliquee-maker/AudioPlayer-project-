@@ -511,14 +511,20 @@ void GuiTest::recommendationCardsShowRealCounts() {
     int withTwoTracks = 0;
     QToolButton* eveningCard = nullptr;
     QToolButton* emptyCard = nullptr;
+    QString eveningName;
+    QString emptyName;
     for (QToolButton* card : updated) {
         if (card->text().contains(QStringLiteral("Треков: 2"))) {
             ++withTwoTracks;
             QVERIFY(card->text().contains(QStringLiteral("Для вечера")));
             eveningCard = card;
+            eveningName = card->property("folderName").toString();
         } else {
             QVERIFY(card->text().contains(QStringLiteral("Треков: 0")));
-            if (emptyCard == nullptr) emptyCard = card;
+            if (emptyCard == nullptr) {
+                emptyCard = card;
+                emptyName = card->property("folderName").toString();
+            }
         }
     }
     QCOMPARE(withTwoTracks, 1);
@@ -573,9 +579,23 @@ void GuiTest::recommendationCardsShowRealCounts() {
 
     backToFolders->click();
     QVERIFY(!view->isVisible());
-    QVERIFY(eveningCard->isVisible());
 
-    emptyCard->click();
+    // Отложенный LanguageChange перестраивает карточки, поэтому после
+    // обработки событий (например, во время контекстного меню) ищем их заново.
+    auto findCard = [&panel](const QString& folderName) -> QToolButton* {
+        for (QToolButton* card :
+             panel.findChildren<QToolButton*>(QStringLiteral("recommendationCard"))) {
+            if (card->property("folderName").toString() == folderName) return card;
+        }
+        return nullptr;
+    };
+    QToolButton* refreshedEveningCard = findCard(eveningName);
+    QVERIFY(refreshedEveningCard != nullptr);
+    QVERIFY(refreshedEveningCard->isVisible());
+
+    QToolButton* refreshedEmptyCard = findCard(emptyName);
+    QVERIFY(refreshedEmptyCard != nullptr);
+    refreshedEmptyCard->click();
     QCOMPARE(view->model()->rowCount(), 0);
     QVERIFY(!view->isVisible());
     QVERIFY(emptyLabel->isVisible());
