@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <vector>
 
+class EqualizerOutput;
 class QAudioOutput;
 class QMediaDevices;
 class QMediaPlayer;
@@ -31,6 +32,8 @@ public:
     // Подготовка файла к воспроизведению; false — файл не открылся.
     // Если в момент вызова что-то играло — новый трек сразу продолжит играть.
     bool open(const std::filesystem::path& file);
+
+    EqualizerOutput& equalizer() const { return *equalizer_; }
 
     void play();
     void pause();
@@ -68,6 +71,7 @@ private:
     void finishPendingRestore();
     void cancelPendingRestore();
 
+    EqualizerOutput* equalizer_ = nullptr;
     QMediaPlayer* player_ = nullptr;  // декодирование и транспорт (play/pause/seek)
     QAudioOutput* output_ = nullptr;  // звуковое устройство и громкость
     QMediaDevices* mediaDevices_ = nullptr;

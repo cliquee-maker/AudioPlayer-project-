@@ -54,6 +54,11 @@ add_executable(tst_playliststore test_playliststore.cpp)
 target_link_libraries(tst_playliststore PRIVATE library Qt6::Test)
 add_test(NAME playliststore COMMAND tst_playliststore)
 
+add_executable(test_equalizer test_equalizer.cpp)
+target_link_libraries(test_equalizer PRIVATE gui Qt6::Test)
+add_test(NAME equalizer COMMAND test_equalizer)
+set_tests_properties(equalizer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 add_executable(tst_gui test_gui.cpp)
 target_link_libraries(tst_gui PRIVATE gui Qt6::Test)
 add_test(NAME gui COMMAND tst_gui)

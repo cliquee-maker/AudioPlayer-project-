@@ -1,4 +1,5 @@
 #include "audio/AudioEngine.hpp"
+#include "audio/EqualizerOutput.hpp"
 
 #include <QAudio>
 #include <QAudioDevice>
@@ -55,6 +56,8 @@ AudioEngine::AudioEngine(QObject* parent) : QObject(parent) {
                                : new QAudioOutput(initial, this);
     player_->setAudioOutput(output_);
     output_->setVolume(toLinearVolume(volume_));
+
+    equalizer_ = new EqualizerOutput(player_);
 
     connect(outputSyncTimer_, &QTimer::timeout, this,
             [this] { applyDefaultAudioOutput(false); });
@@ -291,6 +294,7 @@ void AudioEngine::seek(qint64 positionMs) {
     // Не даём уйти за границы трека
     const qint64 maxMs = std::max<qint64>(0, player_->duration());
     const qint64 target = std::clamp<qint64>(positionMs, 0, maxMs);
+    equalizer_->flush();
     player_->setPosition(target);
     emit seeked(target);
 }

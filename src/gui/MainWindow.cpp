@@ -8,6 +8,7 @@
 #include "gui/DiscoveryFormatter.hpp"
 #include "gui/FullscreenWindow.hpp"
 #include "gui/GradientDialog.hpp"
+#include "gui/EqualizerDialog.hpp"
 #include "gui/LibraryPanel.hpp"
 #include "gui/LyricsPanel.hpp"
 #include "gui/MiniPlayerWindow.hpp"
@@ -540,9 +541,11 @@ void MainWindow::setupConnections() {
     connect(fullscreenModeAction_, &QAction::triggered, this,
             [this] { setFullscreenMode(true); });
     connect(nextEffectAction_, &QAction::triggered, visualizer_, &Visualizer::cycleMode);
-    connect(equalizerAction_, &QAction::triggered, this, [this] {
-        QMessageBox::information(this, tr("Эквалайзер"),
-                                 tr("Эквалайзер пока не реализован."));
+    auto* equalizer = new EqualizerDialog(engine_.equalizer(), this);
+    connect(equalizerAction_, &QAction::triggered, equalizer, [equalizer] {
+        equalizer->showNormal();
+        equalizer->raise();
+        equalizer->activateWindow();
     });
     connect(aboutAction_, &QAction::triggered, this, [this] {
         QMessageBox::about(this, tr("О программе"),
@@ -1071,8 +1074,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     }
 
     auto* watchedWidget = qobject_cast<QWidget*>(watched);
-    if (watchedWidget == nullptr ||
-        (watchedWidget != this && !this->isAncestorOf(watchedWidget))) {
+    if (watchedWidget == nullptr || watchedWidget->window() != this) {
         return QMainWindow::eventFilter(watched, event);
     }
 

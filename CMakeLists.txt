@@ -122,6 +122,10 @@ endif()
 # Отдельная библиотека: от неё зависит GUI.
 add_library(audio STATIC
     src/audio/AudioEngine.cpp
+    src/audio/Equalizer.cpp
+    src/audio/EqualizerOutput.cpp
+    include/audio/Equalizer.hpp
+    include/audio/EqualizerOutput.hpp
     include/audio/AudioEngine.hpp  # для AUTOMOC (Q_OBJECT)
 )
 target_include_directories(audio PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -210,6 +214,7 @@ add_library(gui STATIC
     src/gui/DiscoveryFormatter.cpp
     src/gui/FullscreenWindow.cpp
     src/gui/GradientDialog.cpp
+    src/gui/EqualizerDialog.cpp
     src/gui/LibraryModel.cpp
     src/gui/LibraryPanel.cpp
     src/gui/MainWindow.cpp
@@ -235,6 +240,7 @@ add_library(gui STATIC
     include/gui/DiscoveryFormatter.hpp
     include/gui/FullscreenWindow.hpp
     include/gui/GradientDialog.hpp
+    include/gui/EqualizerDialog.hpp
     include/gui/LibraryModel.hpp
     include/gui/LibraryPanel.hpp
     include/gui/MainWindow.hpp
