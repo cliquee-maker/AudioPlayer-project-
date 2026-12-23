@@ -6,6 +6,14 @@
 
 ---
 
+## Документация
+
+- [Интерфейс и управление](docs/UI.md)
+- [Медиатека, базы данных и плейлисты](docs/DB.md)
+- [Воспроизведение и эквалайзер](docs/Audio.md)
+- [Внешние сервисы и тексты песен](docs/API.md)
+- [CI/CD и выпуск сборки Windows x64](docs/CI-CD.md)
+
 ## Возможности
 
 ### Библиотека и метаданные
@@ -177,9 +185,10 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build/linux-system --output-on-failur
 - **Плейлисты и хранилище:** `playlist`, `playliststore`
 - **Статистика и рекомендации:** `test_stats_database`, `test_stats`, `test_playback_tracker`, `test_recommendations`
 - **Сетевые клиенты и тексты песен (с подменяемым HTTP-обработчиком):** `test_http`, `test_lyrics`, `test_musicbrainz`, `test_listenbrainz`
+- **Эквалайзер и обработка звука:** `equalizer`
 - **GUI и системная интеграция:** `gui`, `test_mpris` (на Linux при наличии `Qt6::DBus`)
 
-Те же проверки автоматически выполняются в GitHub Actions на Linux и Windows для каждого PR и коммита в `main` (`.github/workflows/ci.yml`).
+GitHub Actions собирает и тестирует проект на Linux и Windows при обновлении PR и ветки `main`. Инструкции по скачиванию ZIP и подготовке черновика релиза см. в [документации CI/CD](docs/CI-CD.md).
 
 ---
 
@@ -195,7 +204,9 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build/linux-system --output-on-failur
 
 ```text
 AudioPlayer-project-/
-├── .github/workflows/ci.yml   # CI: сборка и тесты на Linux и Windows
+├── .github/workflows/ci.yml   # Проверки Linux и Windows, черновик релиза
+├── docs/                      # Документация по модулям и сборке
+├── scripts/package-windows.ps1 # Упаковка Windows x64
 ├── assets/
 │   ├── music/                 # Папка с локальными треками по умолчанию
 │   ├── themes/                # QSS-темы (dark.qss, light.qss, adaptive.qss)

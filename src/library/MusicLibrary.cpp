@@ -360,8 +360,8 @@ Track MusicLibrary::readTrackMetadata(const std::filesystem::path& path) {
     Track track;
     track.path = canonicalPath(path);
 
-    const TagLib::FileRef media(track.path.c_str());
-    if (!media.isNull()) {
+    // На Windows нужно закрыть файл до повторного открытия в readCover().
+    if (const TagLib::FileRef media(track.path.c_str()); !media.isNull()) {
         if (const TagLib::Tag* tag = media.tag()) {
             track.title = toQString(tag->title());
             track.artist = toQString(tag->artist());

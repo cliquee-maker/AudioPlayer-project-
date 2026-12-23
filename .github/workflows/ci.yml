@@ -3,11 +3,12 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*.*.*']
   pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -19,7 +20,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Install system dependencies
         run: |
@@ -48,51 +51,98 @@ jobs:
   windows:
     name: Windows
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
           modules: 'qtmultimedia'
           cache: true
 
-      - uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Cache vcpkg
-        uses: actions/cache@v4
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
-          path: |
-            build/vcpkg_installed
-            ~/AppData/Local/vcpkg/archives
-          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: vcpkg-${{ runner.os }}-
+          arch: x64
 
-      - name: Configure
-        shell: pwsh
+      - name: Cache vcpkg binaries
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/AppData/Local/vcpkg/archives
+          key: vcpkg-msvc-x64-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-msvc-x64-
+
+      - name: Configure Release
         run: |
           $vcpkgRoot = $env:VCPKG_INSTALLATION_ROOT
           if (-not $vcpkgRoot) { $vcpkgRoot = "C:\vcpkg" }
           cmake -S . -B build -G Ninja `
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo `
-            -DBUILD_TESTING=ON `
-            -DCMAKE_TOOLCHAIN_FILE="$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" `
-            -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON `
+            -DAUDIOPLAYER_FETCH_DEPS=OFF -DVCPKG_TARGET_TRIPLET=x64-windows `
+            "-DCMAKE_TOOLCHAIN_FILE=$vcpkgRoot/scripts/buildsystems/vcpkg.cmake" `
+            "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
 
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Test
-        shell: pwsh
+      - name: Run Windows tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QPA_FONTDIR: 'C:\Windows\Fonts'
         run: |
-          $vcpkgBin = "$PWD\build\vcpkg_installed\x64-windows\bin"
-          if (Test-Path $vcpkgBin) {
-            $env:PATH = "$vcpkgBin;$env:PATH"
+          $env:PATH = "$PWD\build\vcpkg_installed\x64-windows\bin;$env:PATH"
+          ctest --test-dir build --output-on-failure --no-tests=error --timeout 120
+
+      - name: Package Windows x64
+        run: |
+          $params = @{}
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_TYPE -eq 'tag') {
+            $params.Tag = $env:GITHUB_REF_NAME
           }
-          ctest --test-dir build --output-on-failure
-          if ($LASTEXITCODE -ne 0) {
-            ctest --test-dir build --rerun-failed -V
-            exit 1
-          }
+          ./scripts/package-windows.ps1 @params
+
+      - name: Save ZIP and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-x64
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  windows-release:
+    name: Draft Windows release
+    needs: [linux, windows]
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: windows-x64
+          path: dist
+
+      - name: Verify and attach Windows build to a new draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          zip="LocalAudioPlayer-${GITHUB_REF_NAME#v}-Windows-x64.zip"
+          test -s "$zip"
+          test "$(sha256sum "$zip")" = "$(cat "$zip.sha256")"
+          gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
+            --title "Local Audio Rhythmic Player $GITHUB_REF_NAME"
